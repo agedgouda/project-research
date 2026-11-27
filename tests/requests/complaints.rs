@@ -187,8 +187,11 @@ async fn shows_one_complaint_without_identifying_data() {
         );
         assert_eq!(body["pain_points"].as_array().unwrap().len(), 2);
         assert_eq!(body["pain_points"][1], "ask [removed]");
+        let created_at = chrono::DateTime::parse_from_rfc3339(body["created_at"].as_str().unwrap())
+            .expect("RFC 3339 timestamp");
         assert_eq!(
-            body["created_at"], "2026-11-23T12:00:00+00:00",
+            created_at,
+            chrono::DateTime::parse_from_rfc3339("2026-11-23T12:00:00Z").unwrap(),
             "rounded to the hour"
         );
 
