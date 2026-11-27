@@ -1,0 +1,139 @@
+# Development configuration. Secrets come from environment variables (see
+# .env.example); anything unset falls back to an empty value so the server
+# still boots, and the feature that needs it reports what is missing.
+
+logger:
+  enable: true
+  pretty_backtrace: true
+  level: <%= get_env(name="LOG_LEVEL", default="debug") %>
+  format: compact
+
+server:
+  port: <%= get_env(name="PORT", default="5150") %>
+  binding: <%= get_env(name="BINDING", default="localhost") %>
+  host: http://localhost
+  middlewares:
+    # Serves the built Vue app (frontend/dist). During development you will
+    # usually use the Vite dev server on :5173 instead, which proxies API
+    # calls here; `must_exist: false` lets the server boot without a build.
+    static:
+      enable: true
+      must_exist: false
+      precompressed: false
+      folder:
+        uri: "/"
+        path: "frontend/dist"
+      fallback: "frontend/dist/index.html"
+    fallback:
+      enable: false
+    cors:
+      enable: true
+      # Comma-separated list in CORS_ALLOWED_ORIGINS; empty allows no
+      # cross-origin callers.
+<% set cors_origins = get_env(name="CORS_ALLOWED_ORIGINS", default="") | replace(from=" ", to="") %>
+      allow_origins: [<% for origin in cors_origins | split(pat=",") %><% if origin %>'<%= origin %>'<% if not loop.last %>, <% endif %><% endif %><% endfor %>]
+      allow_headers: ["authorization", "content-type"]
+      allow_methods: ["GET", "OPTIONS"]
+      allow_credentials: false
+      max_age: 3600
+
+workers:
+  mode: BackgroundAsync
+
+database:
+  uri: <%= get_env(name="DATABASE_URL", default="sqlite://project_hell_development.sqlite?mode=rwc") %>
+  enable_logging: <%= get_env(name="DB_LOGGING", default="false") %>
+  connect_timeout: <%= get_env(name="DB_CONNECT_TIMEOUT", default="500") %>
+  idle_timeout: <%= get_env(name="DB_IDLE_TIMEOUT", default="500") %>
+  min_connections: <%= get_env(name="DB_MIN_CONNECTIONS", default="1") %>
+  max_connections: <%= get_env(name="DB_MAX_CONNECTIONS", default="1") %>
+  auto_migrate: true
+  dangerously_truncate: false
+  dangerously_recreate: false
+
+auth:
+  # Signed session cookie for the web pages. With SESSION_SECRET unset,
+  # development uses Loco's built-in development key.
+  session:
+    secret: '<%= get_env(name="SESSION_SECRET", default="") %>'
+    cookie_name: projecthq_leads_session
+    max_age: 1209600 # 14 days
+    secure: false
+
+# The fetch job. `cargo loco start --all` runs it on this schedule;
+# `cargo loco task fetch_leads` runs it once by hand.
+scheduler:
+  output: stdout
+  jobs:
+    fetch_leads:
+      run: "fetch_leads"
+      schedule: "0 */<%= get_env(name="FETCH_INTERVAL_MINUTES", default="20") %> * * * *"
+
+settings:
+  reddit:
+    client_id: '<%= get_env(name="REDDIT_CLIENT_ID", default="") %>'
+    client_secret: '<%= get_env(name="REDDIT_CLIENT_SECRET", default="") %>'
+    username: '<%= get_env(name="REDDIT_USERNAME", default="") %>'
+    password: '<%= get_env(name="REDDIT_PASSWORD", default="") %>'
+    user_agent: '<%= get_env(name="REDDIT_USER_AGENT", default="server:projecthq-lead-finder:v0.1.0 (read-only lead research)") %>'
+  anthropic:
+    api_key: '<%= get_env(name="ANTHROPIC_API_KEY", default="") %>'
+    model: '<%= get_env(name="ANTHROPIC_MODEL", default="claude-haiku-5-5") %>'
+    effort: low
+    product_pitch: >-
+      ProjectHQ (about.projecthq.com) is a deliberately simple project
+      management tool for independent project managers and small teams at
+      agencies and small companies. It focuses on the essentials so a team
+      can get organized quickly without a long setup or a steep learning
+      curve.
+  # Reddit item ids are stored only as an HMAC hash with this key, so stored
+  # rows cannot be traced back to a post. Changing it re-processes items once.
+  privacy:
+    id_hash_key: '<%= get_env(name="ID_HASH_KEY", default="") %>'
+  access:
+    login_password: '<%= get_env(name="APP_LOGIN_PASSWORD", default="") %>'
+    api_key: '<%= get_env(name="APP_API_KEY", default="") %>'
+  max_pages: 3
+  subreddits:
+    - projectmanagement
+    - agency
+    - smallbusiness
+    - freelance
+    - consulting
+    - Entrepreneur
+    - marketing
+    - asana
+    - mondaydotcom
+    - clickup
+    - trello
+    - notion
+  # Plain phrases match case-insensitively on word boundaries. Entries that
+  # start with `re:` are case-insensitive regular expressions.
+  keywords:
+    - too complicated
+    - too complex
+    - overcomplicated
+    - over complicated
+    - overwhelming
+    - overkill
+    - too many features
+    - steep learning curve
+    - learning curve
+    - looking for a simple
+    - looking for something simple
+    - simple project management
+    - simpler alternative
+    - need a project management tool
+    - need a pm tool
+    - recommend a project management
+    - project management software recommendation
+    - managing everything in spreadsheets
+    - managing projects in spreadsheets
+    - using spreadsheets to manage
+    - what do you use to manage projects
+    - how do you manage projects
+    - how do you keep track of projects
+    - 're:switch(ing|ed)? (away )?from (asana|monday|clickup|jira|trello|notion|wrike|basecamp)'
+    - 're:(asana|monday|clickup|jira|notion|wrike) (is|feels|seems) (too )?(complicated|complex|bloated|overwhelming|clunky)'
+    - 're:(alternative|replacement)s? (to|for) (asana|monday|clickup|jira|trello|notion|wrike)'
+    - 're:(don''t|do not|dont) (have|use) (a|any) (project management|pm) (tool|system|software)'

@@ -1,0 +1,68 @@
+# Test configuration. No secrets live here: tests that need one generate it
+# at runtime and pass it in through the environment variable named below.
+
+logger:
+  enable: false
+  pretty_backtrace: true
+  level: debug
+  format: compact
+
+server:
+  port: 5150
+  host: http://localhost
+  middlewares:
+    static:
+      enable: false
+    fallback:
+      enable: false
+    cors:
+      enable: true
+<% set cors_origins = get_env(name="CORS_ALLOWED_ORIGINS", default="") | replace(from=" ", to="") %>
+      allow_origins: [<% for origin in cors_origins | split(pat=",") %><% if origin %>'<%= origin %>'<% if not loop.last %>, <% endif %><% endif %><% endfor %>]
+      allow_headers: ["authorization", "content-type"]
+      allow_methods: ["GET", "OPTIONS"]
+      allow_credentials: false
+      max_age: 3600
+
+workers:
+  mode: ForegroundBlocking
+
+database:
+  uri: <%= get_env(name="DATABASE_URL", default="sqlite://project_hell_test.sqlite?mode=rwc") %>
+  enable_logging: false
+  connect_timeout: <%= get_env(name="DB_CONNECT_TIMEOUT", default="500") %>
+  idle_timeout: <%= get_env(name="DB_IDLE_TIMEOUT", default="500") %>
+  min_connections: <%= get_env(name="DB_MIN_CONNECTIONS", default="1") %>
+  max_connections: <%= get_env(name="DB_MAX_CONNECTIONS", default="1") %>
+  auto_migrate: true
+  dangerously_truncate: true
+  dangerously_recreate: true
+
+auth:
+  session:
+    cookie_name: projecthq_leads_session
+    secure: false
+
+settings:
+  reddit:
+    client_id: ''
+    client_secret: ''
+    user_agent: 'test:projecthq-lead-finder:v0.1.0'
+  anthropic:
+    api_key: ''
+    model: claude-haiku-5-5
+    effort: low
+    product_pitch: ProjectHQ is a simple project management tool.
+  # Reddit item ids are stored only as an HMAC hash with this key, so stored
+  # rows cannot be traced back to a post. Changing it re-processes items once.
+  privacy:
+    id_hash_key: '<%= get_env(name="ID_HASH_KEY", default="") %>'
+  access:
+    login_password: '<%= get_env(name="APP_LOGIN_PASSWORD", default="") %>'
+    api_key: '<%= get_env(name="APP_API_KEY", default="") %>'
+  subreddits:
+    - projectmanagement
+    - agency
+  keywords:
+    - too complicated
+    - 're:switch(ing|ed)? from (asana|monday|clickup|jira|trello)'

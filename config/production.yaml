@@ -1,0 +1,135 @@
+# Production configuration.
+#
+# Anything that is a secret takes no default: `get_env(name="X")` with no
+# `default` refuses to boot when X is unset, which beats running with an
+# empty password or key.
+#
+# Required: DATABASE_URL, HOST, SESSION_SECRET, REDDIT_CLIENT_ID,
+# REDDIT_CLIENT_SECRET, REDDIT_USER_AGENT, ANTHROPIC_API_KEY,
+# APP_LOGIN_PASSWORD, APP_API_KEY, ID_HASH_KEY.
+# Optional: CORS_ALLOWED_ORIGINS, FETCH_INTERVAL_MINUTES, REDDIT_USERNAME,
+# REDDIT_PASSWORD, ANTHROPIC_MODEL, PORT, BINDING, LOG_LEVEL.
+
+logger:
+  enable: true
+  pretty_backtrace: false
+  level: <%= get_env(name="LOG_LEVEL", default="info") %>
+  format: json
+
+server:
+  port: <%= get_env(name="PORT", default="5150") %>
+  binding: <%= get_env(name="BINDING", default="0.0.0.0") %>
+  host: <%= get_env(name="HOST") %>
+  middlewares:
+    static:
+      enable: true
+      must_exist: true
+      precompressed: false
+      folder:
+        uri: "/"
+        path: "frontend/dist"
+      fallback: "frontend/dist/index.html"
+    cors:
+      enable: true
+<% set cors_origins = get_env(name="CORS_ALLOWED_ORIGINS", default="") | replace(from=" ", to="") %>
+      allow_origins: [<% for origin in cors_origins | split(pat=",") %><% if origin %>'<%= origin %>'<% if not loop.last %>, <% endif %><% endif %><% endfor %>]
+      allow_headers: ["authorization", "content-type"]
+      allow_methods: ["GET", "OPTIONS"]
+      allow_credentials: false
+      max_age: 3600
+
+workers:
+  mode: BackgroundAsync
+
+database:
+  uri: <%= get_env(name="DATABASE_URL") %>
+  enable_logging: <%= get_env(name="DB_LOGGING", default="false") %>
+  connect_timeout: <%= get_env(name="DB_CONNECT_TIMEOUT", default="5000") %>
+  idle_timeout: <%= get_env(name="DB_IDLE_TIMEOUT", default="500") %>
+  min_connections: <%= get_env(name="DB_MIN_CONNECTIONS", default="1") %>
+  # SQLite has a single writer; one connection avoids lock waits.
+  max_connections: <%= get_env(name="DB_MAX_CONNECTIONS", default="1") %>
+  auto_migrate: <%= get_env(name="DB_AUTO_MIGRATE", default="true") %>
+  dangerously_truncate: false
+  dangerously_recreate: false
+
+auth:
+  session:
+    secret: '<%= get_env(name="SESSION_SECRET") %>'
+    cookie_name: projecthq_leads_session
+    max_age: 1209600 # 14 days
+    secure: true
+
+scheduler:
+  output: stdout
+  jobs:
+    fetch_leads:
+      run: "fetch_leads"
+      schedule: "0 */<%= get_env(name="FETCH_INTERVAL_MINUTES", default="20") %> * * * *"
+
+settings:
+  reddit:
+    client_id: '<%= get_env(name="REDDIT_CLIENT_ID") %>'
+    client_secret: '<%= get_env(name="REDDIT_CLIENT_SECRET") %>'
+    username: '<%= get_env(name="REDDIT_USERNAME", default="") %>'
+    password: '<%= get_env(name="REDDIT_PASSWORD", default="") %>'
+    user_agent: '<%= get_env(name="REDDIT_USER_AGENT") %>'
+  anthropic:
+    api_key: '<%= get_env(name="ANTHROPIC_API_KEY") %>'
+    model: '<%= get_env(name="ANTHROPIC_MODEL", default="claude-haiku-5-5") %>'
+    effort: low
+    product_pitch: >-
+      ProjectHQ (about.projecthq.com) is a deliberately simple project
+      management tool for independent project managers and small teams at
+      agencies and small companies. It focuses on the essentials so a team
+      can get organized quickly without a long setup or a steep learning
+      curve.
+  # Reddit item ids are stored only as an HMAC hash with this key, so stored
+  # rows cannot be traced back to a post. Changing it re-processes items once.
+  privacy:
+    id_hash_key: '<%= get_env(name="ID_HASH_KEY") %>'
+  access:
+    login_password: '<%= get_env(name="APP_LOGIN_PASSWORD") %>'
+    api_key: '<%= get_env(name="APP_API_KEY") %>'
+  max_pages: 3
+  subreddits:
+    - projectmanagement
+    - agency
+    - smallbusiness
+    - freelance
+    - consulting
+    - Entrepreneur
+    - marketing
+    - asana
+    - mondaydotcom
+    - clickup
+    - trello
+    - notion
+  keywords:
+    - too complicated
+    - too complex
+    - overcomplicated
+    - over complicated
+    - overwhelming
+    - overkill
+    - too many features
+    - steep learning curve
+    - learning curve
+    - looking for a simple
+    - looking for something simple
+    - simple project management
+    - simpler alternative
+    - need a project management tool
+    - need a pm tool
+    - recommend a project management
+    - project management software recommendation
+    - managing everything in spreadsheets
+    - managing projects in spreadsheets
+    - using spreadsheets to manage
+    - what do you use to manage projects
+    - how do you manage projects
+    - how do you keep track of projects
+    - 're:switch(ing|ed)? (away )?from (asana|monday|clickup|jira|trello|notion|wrike|basecamp)'
+    - 're:(asana|monday|clickup|jira|notion|wrike) (is|feels|seems) (too )?(complicated|complex|bloated|overwhelming|clunky)'
+    - 're:(alternative|replacement)s? (to|for) (asana|monday|clickup|jira|trello|notion|wrike)'
+    - 're:(don''t|do not|dont) (have|use) (a|any) (project management|pm) (tool|system|software)'
