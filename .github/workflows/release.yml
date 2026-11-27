@@ -1,0 +1,81 @@
+# Builds the app on GitHub (so the server never compiles anything), publishes
+# it as a GitHub Release asset, then asks Forge to deploy it.
+#
+# Secrets (Settings → Secrets and variables → Actions):
+#   FORGE_DEPLOY_URL  the site's Deployment Trigger URL from Forge. Optional;
+#                     without it, deploy from Forge by hand.
+
+name: Build release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and publish
+    # Built on the oldest supported Ubuntu so the binary also runs on newer
+    # servers (it needs the same or a newer glibc than the build machine).
+    runs-on: ubuntu-22.04
+    env:
+      FORGE_DEPLOY_URL: ${{ secrets.FORGE_DEPLOY_URL }}
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --all
+
+      - name: Build the server
+        run: cargo build --release --locked
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Build the frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+
+      - name: Package
+        run: |
+          pkg=dist/projecthq-leads
+          mkdir -p "$pkg/frontend"
+          cp target/release/project_hell-cli "$pkg/"
+          cp -r config "$pkg/"
+          cp -r frontend/dist "$pkg/frontend/dist"
+          echo "$GITHUB_SHA" > "$pkg/REVISION"
+          tar -C dist -czf projecthq-leads.tar.gz projecthq-leads
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          gh release create "$tag" projecthq-leads.tar.gz \
+            --target "$GITHUB_SHA" \
+            --title "$tag" \
+            --notes "Automatic build of $GITHUB_SHA" \
+            --latest
+          # Keep the 10 newest builds.
+          gh release list --limit 100 --json tagName \
+            --jq '[.[] | select(.tagName | startswith("build-"))][10:][].tagName' \
+            | xargs -r -n1 gh release delete --cleanup-tag --yes
+
+      - name: Trigger Forge deploy
+        if: env.FORGE_DEPLOY_URL != ''
+        run: curl -fsS -X POST "$FORGE_DEPLOY_URL"

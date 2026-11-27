@@ -192,33 +192,56 @@ Logs are JSON lines in production (`tracing`).
 
 ## Deploy on Laravel Forge
 
-The app runs on a Forge server next to your other sites: Forge's Nginx
-handles the domain and SSL and forwards requests to the app, and a Forge
-**Daemon** keeps the app running.
+The app is built on GitHub, not on the server, so deploys never load your
+other sites. The flow:
 
-The code has to be in a Git repository Forge can reach (GitHub, GitLab or
-Bitbucket). Push it there first.
+1. You push to `main`.
+2. GitHub Actions (`.github/workflows/release.yml`) runs the tests, builds the
+   server and the frontend, and publishes them as a GitHub Release
+   (`projecthq-leads.tar.gz`).
+3. It then calls Forge's deployment trigger URL.
+4. Forge's deploy script downloads that release, unpacks it next to the
+   previous ones, points `current` at it, and restarts the app.
 
-### 1. Prepare the server (once)
+Forge's Nginx handles the domain and SSL and forwards requests to the app,
+and a Forge **Daemon** keeps the app running. Nothing needs to be installed
+on the server: no Rust, and Node.js is not used.
 
-SSH in as `forge` and install Rust:
+The binary is built on Ubuntu 22.04, so it runs on Ubuntu 22.04 or newer.
+Check the server with `lsb_release -a`.
+
+### 1. GitHub access token for the server
+
+The server needs to download releases from your repository.
+
+- **Private repository:** create a fine-grained personal access token
+  (GitHub → Settings → Developer settings → Personal access tokens →
+  Fine-grained tokens) limited to this one repository, with **Contents:
+  Read-only** and nothing else.
+- **Public repository:** no token is needed. Leave the token file empty.
+
+SSH in as `forge` and store it where only `forge` can read it:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-source "$HOME/.cargo/env"
-mkdir -p "$HOME/projecthq-data"     # the database lives here, outside the site folder
+mkdir -p ~/.config/projecthq ~/projecthq-data ~/projecthq-app/releases
+chmod 700 ~/.config/projecthq
+nano ~/.config/projecthq/github-token     # paste the token, save
+chmod 600 ~/.config/projecthq/github-token
 ```
 
-Node.js and npm come with Forge servers. A release build of the Rust code
-needs about 2 GB of memory; on a 1 GB server, add swap first.
+`~/projecthq-data` holds the database, outside anything a deploy touches.
 
 ### 2. Create the site
 
 1. **Sites → New Site**. Domain: e.g. `leads.example.com`. Project type:
    **Static HTML** (Nginx only forwards requests; no PHP is used).
 2. Install the repository on the site. Leave **Install Composer
-   dependencies** unticked.
-3. **SSL → Let's Encrypt**, so the domain serves HTTPS. Production requires
+   dependencies** unticked. Forge needs the repository installed to run
+   deployments; nothing in the checkout is built or served.
+3. Turn **Quick Deploy** off. GitHub triggers the deploy once the build is
+   ready; a deploy started straight from the push would install the
+   previous build.
+4. **SSL → Let's Encrypt**, so the domain serves HTTPS. Production requires
    it because the session cookie is only sent over HTTPS.
 
 ### 3. Environment
@@ -254,33 +277,48 @@ FETCH_INTERVAL_MINUTES=20
 
 ### 4. Deploy script
 
-Replace the site's **Deploy Script** with the following. Put your daemon's
-ID (from step 6) in the last line:
+Replace the site's **Deploy Script** with the following. Set `REPO`, and put
+your daemon's ID (from step 6) in the last line:
 
 ```sh
 set -e
+REPO="your-github-user/your-repo"
+APP_DIR="$HOME/projecthq-app"
+TOKEN="$(cat "$HOME/.config/projecthq/github-token" 2>/dev/null || true)"
+AUTH=()
+[ -n "$TOKEN" ] && AUTH=(-H "Authorization: Bearer $TOKEN")
+
 cd "$FORGE_SITE_PATH"
 git pull origin "$FORGE_SITE_BRANCH"
 
-# Frontend
-cd frontend
-npm ci
-npm run build
-cd ..
+# Find the newest build on GitHub
+ASSET_URL=$(curl -fsSL "${AUTH[@]}" -H "Accept: application/vnd.github+json" \
+  "https://api.github.com/repos/$REPO/releases/latest" \
+  | python3 -c 'import sys, json; r = json.load(sys.stdin); print(next(a["url"] for a in r["assets"] if a["name"] == "projecthq-leads.tar.gz"))')
 
-# Backend
-source "$HOME/.cargo/env"
-cargo build --release --locked
+# Download and unpack it into a new release folder
+RELEASE="$APP_DIR/releases/$(date +%Y%m%d%H%M%S)"
+mkdir -p "$RELEASE"
+curl -fsSL "${AUTH[@]}" -H "Accept: application/octet-stream" "$ASSET_URL" \
+  | tar -xz -C "$RELEASE" --strip-components=1
+echo "Deploying $(cat "$RELEASE/REVISION")"
 
-# Restart the app so it runs the new build (migrations run on start)
+# Switch to it, keep the 5 newest releases
+ln -sfn "$RELEASE" "$APP_DIR/current"
+ls -1dt "$APP_DIR"/releases/* | tail -n +6 | xargs -r rm -rf
+
+# Restart the app (migrations run on start)
 sudo -S supervisorctl restart daemon-XXXXXX:*
 ```
 
 If the restart line asks for a password or fails, delete it and restart the
 daemon from the **Daemons** list after each deploy instead.
 
-Click **Deploy Now** once, before setting up the daemon, so the binary
-exists. The first build takes several minutes; later ones are faster.
+**Rolling back:** point `current` at an older folder and restart the daemon:
+
+```sh
+ln -sfn ~/projecthq-app/releases/<older-folder> ~/projecthq-app/current
+```
 
 ### 5. Nginx
 
@@ -303,13 +341,14 @@ location / {
 
 ### 6. Daemon
 
-**Server → Daemons → New Daemon**:
+**Server → Daemons → New Daemon** (replace `leads.example.com` with your
+site folder):
 
 | Field | Value |
 |---|---|
-| Command | `bash -c 'set -a; source .env; set +a; exec ./target/release/project_hell-cli start --all'` |
+| Command | `bash -c 'set -a; source /home/forge/leads.example.com/.env; set +a; exec ./project_hell-cli start --all'` |
 | User | `forge` |
-| Directory | the site folder, e.g. `/home/forge/leads.example.com` |
+| Directory | `/home/forge/projecthq-app/current` |
 | Processes | `1` (one instance only, or the fetch job runs twice) |
 | Start Seconds | `5` |
 | Stop Seconds | `15` |
@@ -319,15 +358,28 @@ location / {
 fetch schedule in this one process. Note the daemon's ID (e.g.
 `daemon-123456`) and put it in the deploy script's restart line.
 
-### 7. Check it
+### 7. Connect GitHub to Forge
 
-```sh
-curl https://leads.example.com/_health
-```
+1. In Forge, open the site's **Deployments** and copy the **Deployment
+   Trigger URL**. It works like a password: anyone with it can start a
+   deploy.
+2. In GitHub, open the repository's **Settings → Secrets and variables →
+   Actions** and add a secret named `FORGE_DEPLOY_URL` with that URL.
 
-Then open `https://leads.example.com` and sign in with `APP_LOGIN_PASSWORD`.
-The daemon's **View Log** shows the app's JSON logs, including each fetch
-run's summary.
+### 8. First deploy and check
+
+1. Push to `main`, or run **Build release** by hand from the repository's
+   **Actions** tab. When it finishes, it publishes a release and starts the
+   Forge deploy.
+2. Check it:
+
+   ```sh
+   curl https://leads.example.com/_health
+   ```
+
+3. Open `https://leads.example.com` and sign in with `APP_LOGIN_PASSWORD`.
+   The daemon's **View Log** shows the app's JSON logs, including each fetch
+   run's summary.
 
 ### Backups
 
