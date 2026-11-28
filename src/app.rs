@@ -16,7 +16,7 @@ use std::path::Path;
 #[allow(unused_imports)]
 use crate::{
     controllers,
-    models::_entities::{seen_items, summaries},
+    models::_entities::{prompts, seen_items, summaries},
     tasks, workers,
 };
 
@@ -51,6 +51,7 @@ impl Hooks for App {
 
     fn routes(_ctx: &AppContext) -> AppRoutes {
         AppRoutes::with_default_routes() // controller routes below
+            .add_route(controllers::prompts::routes())
             .add_route(controllers::complaints::routes())
             .add_route(controllers::summaries::routes())
             .add_route(controllers::session::routes())
@@ -70,6 +71,7 @@ impl Hooks for App {
     async fn truncate(ctx: &AppContext) -> Result<()> {
         truncate_table(&ctx.db, summaries::Entity).await?;
         truncate_table(&ctx.db, seen_items::Entity).await?;
+        truncate_table(&ctx.db, prompts::Entity).await?;
         Ok(())
     }
     async fn seed(_ctx: &AppContext, _base: &Path) -> Result<()> {

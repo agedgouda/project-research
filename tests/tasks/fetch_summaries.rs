@@ -4,8 +4,9 @@ use project_research::app::App;
 use loco_rs::boot::run_task;
 use serial_test::serial;
 
-/// The test config has no Reddit or Anthropic credentials, so the task must
-/// stop with a clear error before making any network call.
+/// The test config has no Reddit credentials and Hacker News switched off,
+/// so no source is enabled: the task must stop with a clear error before
+/// making any network call.
 #[tokio::test]
 #[serial]
 async fn fetch_summaries_refuses_to_run_without_credentials() {

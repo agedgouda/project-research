@@ -15,76 +15,14 @@ use reqwest::{header, StatusCode};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::settings::RedditSettings;
+use super::{Feed, ItemKind, Page, SourceItem};
+use crate::models::settings::RedditSettings;
 
+pub const SOURCE: &str = "reddit";
 const TOKEN_URL: &str = "https://www.reddit.com/api/v1/access_token";
 const API_BASE: &str = "https://oauth.reddit.com";
 /// Reddit allows 100 queries per minute per OAuth client.
 const MIN_SPACING: Duration = Duration::from_millis(650);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ItemKind {
-    Post,
-    Comment,
-}
-
-impl ItemKind {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Post => "post",
-            Self::Comment => "comment",
-        }
-    }
-}
-
-/// A post or comment from a subreddit listing. Held in memory only while it
-/// is filtered and classified; only an anonymous summary is ever stored.
-#[derive(Debug, Clone)]
-pub struct RedditItem {
-    /// The fullname, e.g. `t3_1abcde` or `t1_k9xyz`. Unique across Reddit.
-    pub reddit_id: String,
-    pub kind: ItemKind,
-    pub subreddit: String,
-    /// The post title; for a comment, the title of the thread it is in.
-    pub title: Option<String>,
-    pub body: String,
-    /// Used only to skip deleted posts and bots. Never stored or logged.
-    pub author: String,
-    pub created_at: DateTime<Utc>,
-}
-
-impl RedditItem {
-    /// The `source` value stored for content from Reddit.
-    pub const SOURCE: &'static str = "reddit";
-}
-
-impl RedditItem {
-    /// The text the keyword filter and classifier look at.
-    #[must_use]
-    pub fn searchable_text(&self) -> String {
-        match (self.kind, &self.title) {
-            (ItemKind::Post, Some(title)) => format!("{title}\n\n{}", self.body),
-            _ => self.body.clone(),
-        }
-    }
-
-    /// Items not worth looking at: deleted, removed, or written by a bot.
-    #[must_use]
-    pub fn is_noise(&self) -> bool {
-        let author = self.author.to_ascii_lowercase();
-        author == "[deleted]"
-            || author == "automoderator"
-            || self.body == "[removed]"
-            || self.body == "[deleted]"
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct ListingPage {
-    pub items: Vec<RedditItem>,
-    pub after: Option<String>,
-}
 
 pub struct RedditClient {
     http: reqwest::Client,
@@ -125,6 +63,26 @@ impl RedditClient {
             remaining: None,
             reset_in: None,
         })
+    }
+
+    /// One feed per subreddit for posts, and one for comments.
+    #[must_use]
+    pub fn feeds(&self) -> Vec<Feed> {
+        self.settings
+            .subreddits
+            .iter()
+            .flat_map(|sub| {
+                [ItemKind::Post, ItemKind::Comment].map(|kind| Feed::Reddit {
+                    subreddit: sub.clone(),
+                    kind,
+                })
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn max_pages(&self) -> u32 {
+        self.settings.max_pages
     }
 
     async fn access_token(&mut self) -> Result<String> {
@@ -254,7 +212,7 @@ impl RedditClient {
         subreddit: &str,
         kind: ItemKind,
         after: Option<&str>,
-    ) -> Result<ListingPage> {
+    ) -> Result<Page> {
         let endpoint = match kind {
             ItemKind::Post => "new",
             ItemKind::Comment => "comments",
@@ -266,9 +224,9 @@ impl RedditClient {
         }
         let Some(body) = self.get(&path, &query).await? else {
             tracing::warn!(subreddit, "subreddit not found or private");
-            return Ok(ListingPage {
+            return Ok(Page {
                 items: vec![],
-                after: None,
+                next: None,
             });
         };
         Ok(parse_listing(&body))
@@ -293,7 +251,7 @@ fn children(body: &Value) -> impl Iterator<Item = (&str, &Value)> {
         .filter_map(|child| Some((child.get("kind")?.as_str()?, child.get("data")?)))
 }
 
-fn parse_item(kind: &str, data: &Value) -> Option<RedditItem> {
+fn parse_item(kind: &str, data: &Value) -> Option<SourceItem> {
     let (item_kind, title, body) = match kind {
         "t3" => (
             ItemKind::Post,
@@ -307,24 +265,35 @@ fn parse_item(kind: &str, data: &Value) -> Option<RedditItem> {
         ),
         _ => return None,
     };
-    Some(RedditItem {
-        reddit_id: str_field(data, "name")?,
+    // The author is read only to spot deleted posts and bots; it is not kept.
+    let author = data
+        .get("author")
+        .and_then(Value::as_str)
+        .unwrap_or("[deleted]")
+        .to_ascii_lowercase();
+    let noise = author == "[deleted]"
+        || author == "automoderator"
+        || body == "[removed]"
+        || body == "[deleted]";
+    Some(SourceItem {
+        source: SOURCE,
+        id: str_field(data, "name")?,
         kind: item_kind,
-        subreddit: str_field(data, "subreddit")?,
+        community: str_field(data, "subreddit")?,
         title,
         body,
-        author: str_field(data, "author").unwrap_or_else(|| "[deleted]".to_string()),
-        created_at: timestamp(data, "created_utc")?,
+        posted_at: timestamp(data, "created_utc")?,
+        noise,
     })
 }
 
 #[must_use]
-pub fn parse_listing(body: &Value) -> ListingPage {
-    ListingPage {
+pub fn parse_listing(body: &Value) -> Page {
+    Page {
         items: children(body)
             .filter_map(|(kind, data)| parse_item(kind, data))
             .collect(),
-        after: body
+        next: body
             .pointer("/data/after")
             .and_then(Value::as_str)
             .map(str::to_string),
@@ -347,7 +316,7 @@ mod tests {
                 "created_utc": 1_764_000_100.0}}
         ]}});
         let page = parse_listing(&body);
-        assert_eq!(page.after.as_deref(), Some("t3_next"));
+        assert_eq!(page.next.as_deref(), Some("t3_next"));
         assert_eq!(page.items.len(), 2);
         assert_eq!(page.items[0].kind, ItemKind::Post);
         assert_eq!(page.items[0].title.as_deref(), Some("Asana is too much"));
@@ -358,15 +327,15 @@ mod tests {
 
     #[test]
     fn flags_noise() {
-        let mut item = parse_listing(&json!({"data": {"children": [
+        let page = parse_listing(&json!({"data": {"children": [
             {"kind": "t1", "data": {"name": "t1_x", "subreddit": "s", "body": "[removed]",
-                "permalink": "/r/s/x", "author": "someone", "created_utc": 1.0}}
-        ]}}))
-        .items
-        .remove(0);
-        assert!(item.is_noise());
-        item.body = "real text".into();
-        item.author = "AutoModerator".into();
-        assert!(item.is_noise());
+                "author": "someone", "created_utc": 1.0}},
+            {"kind": "t1", "data": {"name": "t1_y", "subreddit": "s", "body": "real text",
+                "author": "AutoModerator", "created_utc": 1.0}},
+            {"kind": "t1", "data": {"name": "t1_z", "subreddit": "s", "body": "real text",
+                "author": "someone", "created_utc": 1.0}}
+        ]}}));
+        let noise: Vec<bool> = page.items.iter().map(|i| i.noise).collect();
+        assert_eq!(noise, vec![true, true, false]);
     }
 }

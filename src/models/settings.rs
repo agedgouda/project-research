@@ -9,18 +9,22 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize)]
 pub struct Settings {
     pub reddit: RedditSettings,
+    #[serde(default)]
+    pub hackernews: HackerNewsSettings,
+    #[serde(default)]
+    pub bluesky: BlueskySettings,
+    #[serde(default)]
+    pub github: GitHubSettings,
     pub anthropic: AnthropicSettings,
     pub access: AccessSettings,
     #[serde(default)]
     pub privacy: PrivacySettings,
     #[serde(default)]
-    pub subreddits: Vec<String>,
-    #[serde(default)]
     pub keywords: Vec<String>,
-    /// Listing pages (100 items each) to walk back per subreddit and kind
-    /// before stopping, when no already-seen item is reached sooner.
-    #[serde(default = "default_max_pages")]
-    pub max_pages: u32,
+    /// Most items any one source sends to Claude per run. The rest wait for
+    /// the next run, so a flood of search results cannot run up cost.
+    #[serde(default = "default_max_classified")]
+    pub max_classified_per_source: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -36,6 +40,44 @@ pub struct RedditSettings {
     #[serde(default)]
     pub password: String,
     pub user_agent: String,
+    /// Subreddits to read.
+    #[serde(default)]
+    pub subreddits: Vec<String>,
+    /// Listing pages (100 items each) to walk back per subreddit and kind
+    /// before stopping, when no already-seen item is reached sooner.
+    #[serde(default = "default_reddit_pages")]
+    pub max_pages: u32,
+}
+
+impl RedditSettings {
+    /// Reddit is read only when its credentials are set.
+    #[must_use]
+    pub fn is_configured(&self) -> bool {
+        !self.client_id.is_empty() && !self.client_secret.is_empty()
+    }
+}
+
+/// Hacker News, through its official API. Needs no credentials.
+#[derive(Debug, Clone, Deserialize)]
+pub struct HackerNewsSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Pages (100 items each) to walk back from the newest item before
+    /// stopping, when no already-seen item is reached sooner.
+    #[serde(default = "default_hn_pages")]
+    pub max_pages: u32,
+    #[serde(default = "default_user_agent")]
+    pub user_agent: String,
+}
+
+impl Default for HackerNewsSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_pages: default_hn_pages(),
+            user_agent: default_user_agent(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -66,8 +108,99 @@ pub struct PrivacySettings {
     pub id_hash_key: String,
 }
 
-const fn default_max_pages() -> u32 {
+/// Bluesky, searched by the plain keywords. Uses the public API, or signs in
+/// with an app password when `handle` and `app_password` are set.
+#[derive(Debug, Clone, Deserialize)]
+pub struct BlueskySettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub handle: String,
+    #[serde(default)]
+    pub app_password: String,
+    /// Only posts in this language (ISO 639-1); empty for any.
+    #[serde(default = "default_lang")]
+    pub lang: String,
+    /// Result pages (100 posts each) per keyword per run.
+    #[serde(default = "default_search_pages")]
+    pub max_pages: u32,
+    #[serde(default = "default_user_agent")]
+    pub user_agent: String,
+}
+
+impl Default for BlueskySettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            handle: String::new(),
+            app_password: String::new(),
+            lang: default_lang(),
+            max_pages: default_search_pages(),
+            user_agent: default_user_agent(),
+        }
+    }
+}
+
+/// GitHub issues and discussions, searched by the plain keywords across all
+/// public repositories. Read only when `token` is set.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GitHubSettings {
+    #[serde(default)]
+    pub token: String,
+    /// Only items created this many days back (search has no "since last run").
+    #[serde(default = "default_lookback_days")]
+    pub lookback_days: u32,
+    /// Result pages (100 items each) per keyword per run.
+    #[serde(default = "default_search_pages")]
+    pub max_pages: u32,
+    #[serde(default = "default_user_agent")]
+    pub user_agent: String,
+}
+
+impl Default for GitHubSettings {
+    fn default() -> Self {
+        Self {
+            token: String::new(),
+            lookback_days: default_lookback_days(),
+            max_pages: default_search_pages(),
+            user_agent: default_user_agent(),
+        }
+    }
+}
+
+impl GitHubSettings {
+    #[must_use]
+    pub fn is_configured(&self) -> bool {
+        !self.token.is_empty()
+    }
+}
+
+const fn default_max_classified() -> u64 {
+    100
+}
+
+const fn default_search_pages() -> u32 {
+    2
+}
+
+const fn default_lookback_days() -> u32 {
+    2
+}
+
+fn default_lang() -> String {
+    "en".to_string()
+}
+
+const fn default_reddit_pages() -> u32 {
     3
+}
+
+const fn default_hn_pages() -> u32 {
+    5
+}
+
+fn default_user_agent() -> String {
+    "research-project/0.1 (read-only content research)".to_string()
 }
 
 fn default_model() -> String {

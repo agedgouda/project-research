@@ -1,11 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
 import { CATEGORY_LABELS, communityLabel, sourceLabel } from '../format.js'
 
-const route = useRoute()
-const router = useRouter()
 
 const PERIODS = [
   { weeks: 4, label: '4 weeks' },
@@ -19,7 +16,9 @@ const SERIES = [
   { key: 'no_tool', label: CATEGORY_LABELS.no_tool, color: 'var(--series-no-tool)' },
 ]
 
-const weeks = ref(Number(route.query.weeks) || 12)
+const emit = defineEmits(['show-summaries'])
+
+const weeks = ref(12)
 const data = ref(null)
 const loading = ref(false)
 const error = ref('')
@@ -37,10 +36,7 @@ async function load() {
   }
 }
 
-watch(weeks, (w) => {
-  router.replace({ query: { weeks: String(w) } })
-  load()
-})
+watch(weeks, load)
 
 // ---- chart geometry -------------------------------------------------------
 
@@ -174,7 +170,6 @@ const momentum = computed(() => {
   <div class="viz-root">
     <section class="filters card trends-head">
       <div>
-        <h1 class="trends-title">Trends</h1>
         <p v-if="data" class="muted small">
           Content posted {{ shortDate(data.since) }} – {{ shortDate(data.until) }}, by week (Monday start, UTC).
         </p>
@@ -321,13 +316,14 @@ const momentum = computed(() => {
         <p class="muted small">Summaries per community.</p>
         <ul v-if="communities.length" class="bar-list">
           <li v-for="c in communities" :key="`${c.source}/${c.community}`">
-            <RouterLink
+            <a
               class="bar-name"
-              :to="{ name: 'summaries', query: { source: c.source, community: c.community } }"
+              href="#"
               :title="sourceLabel(c.source)"
+              @click.prevent="emit('show-summaries', { source: c.source, community: c.community })"
             >
               {{ communityLabel(c.source, c.community) }}
-            </RouterLink>
+            </a>
             <span class="bar-track"><span class="bar-fill" :style="{ width: `${c.pct}%` }"></span></span>
             <span class="bar-value">{{ c.count }}</span>
           </li>
@@ -356,8 +352,7 @@ const momentum = computed(() => {
 }
 
 .trends-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.trends-title { font-size: 18px; margin: 0; }
-.trends-head p { margin: 2px 0 0; }
+.trends-head p { margin: 0; }
 .segmented { display: flex; gap: 4px; }
 
 .stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }

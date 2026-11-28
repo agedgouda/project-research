@@ -3,17 +3,49 @@
 Collects anonymous summaries of online content where people say their
 project management tool is too complicated, or that they have no tool yet and
 need one, and charts the trends. It is aimed at independent PMs and PMs at
-small companies and agencies. Reddit is the first source; each summary records
-its `source` (e.g. `reddit`) and `community` (e.g. the subreddit) so more
-sources can be added.
+small companies and agencies. Each summary records its `source` (e.g.
+`reddit`, `hackernews`) and `community` (e.g. a subreddit, or Ask HN).
 
-The app only reads Reddit. It never posts, votes or replies, and it stores no
-data that identifies anyone (see Privacy below).
+The app only reads, through each source's official API. It never posts,
+votes or replies, and it stores no data that identifies anyone (see Privacy
+below).
+
+## Sources
+
+| Source | Needs | Communities |
+|---|---|---|
+| Hacker News | nothing (official API, no key) | Ask HN, Show HN, other stories, comments |
+| Bluesky | nothing (public API); optionally `BLUESKY_HANDLE` + `BLUESKY_APP_PASSWORD` to sign in | the keyword that found the post |
+| GitHub | `GITHUB_TOKEN` (a fine-grained token with no extra permissions) | Issues, Discussions |
+| Reddit | an approved Reddit app (`REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`) | the subreddits in `settings.reddit.subreddits` |
+
+Hacker News and Reddit are read as feeds of new items. Bluesky and GitHub
+have no feed to follow, so they are searched for each plain keyword in
+`settings.keywords` (`re:` patterns cannot be searched for). GitHub searches
+issues and discussions across all public repositories, limited to items
+created in the last `settings.github.lookback_days` days. GitHub summaries are
+never filed by repository, because a repository's owner is often a person.
+
+Searching broad keywords can return many results, and every result matches a
+keyword. `settings.max_classified_per_source` (default 100) caps how many items
+one source sends to Claude per run; the rest are left for the next run and
+counted as "left for the next run" in the fetch report.
+
+A source runs only when it is set up: Hacker News and Bluesky when their
+`enabled` setting is true, GitHub when `GITHUB_TOKEN` is set, Reddit when both
+Reddit credentials are set.
+The fetch job says in its log which sources it skipped and why, and stops
+with an error if none is enabled.
+
+Adding a source: write a client in `src/models/sources/` that returns pages
+of items newest first, and add it to `SourceClient` and `Feed` in
+`src/models/sources/mod.rs`. Filtering, summarising, privacy scrubbing and
+saving are shared and do not change.
 
 How it works:
 
 1. Every 20 minutes (configurable), a job reads the newest posts and comments
-   in the configured subreddits through the official Reddit API.
+   from every enabled source.
 2. A keyword pre-filter drops everything unlikely to be relevant.
 3. Each item that matches is summarised by Claude (`claude-haiku-5-5`): a
    category (`too_complex`, `no_tool` or `not_relevant`), the PM tool it is
@@ -30,19 +62,21 @@ never a person, and there are no contact, follow-up or outreach fields
 (no status, notes or reply suggestions). Anything to do with sales leads
 belongs in a separate database.
 
-The database has two tables:
+The database has three tables:
 
 | Table | Columns |
 |---|---|
 | `summaries` | `id`, `source`, `community`, `kind` (post/comment), `posted_at` (hour), `category`, `current_tool`, `pain_points`, `segment`, `team_size` (band), `relevance`, `summary`, `created_at`, `updated_at` |
 | `seen_items` | `id`, `item_hash`, `outcome`, `created_at`, `updated_at` |
+| `prompts` | `id`, `key`, `body`, `created_at`, `updated_at`: edited prompt text only, no content |
 
-There is no column linking the two tables.
+There is no column linking `summaries` and `seen_items`.
 
-The app stores nothing that can identify or lead back to a Reddit user:
+The app stores nothing that can identify or lead back to a person on any source:
 
 - **Never stored:** usernames, author profiles or history, post titles or
-  text, links, or Reddit ids.
+  text, links, or source ids. Authors are not even held in memory past the
+  check for deleted posts and bots.
 - **Item ids** are kept only as an HMAC-SHA256 hash keyed with
   `ID_HASH_KEY`, enough to de-duplicate but not to find the post.
 - **Post times** are rounded down to the hour.
@@ -56,7 +90,7 @@ The app stores nothing that can identify or lead back to a Reddit user:
 - **Post text** is sent to the Claude API to be classified, and is then
   discarded.
 
-The trade-off: a summary cannot be opened on Reddit from the app. It is an
+The trade-off: a summary cannot be opened on its source from the app. It is an
 anonymous record of a need, which is what the trends are built on.
 
 Built with [Loco](https://loco.rs) (Rust: axum, tokio, Sea-ORM on SQLite via
@@ -82,7 +116,9 @@ The app reads its settings from environment variables. It does not load
 set -a; source .env; set +a
 ```
 
-### Register a Reddit app
+### Register a Reddit app (optional)
+
+Skip this to run with Hacker News only.
 
 1. Sign in to Reddit with the account the app should use, and open
    <https://www.reddit.com/prefs/apps>.
@@ -107,16 +143,18 @@ set -a; source .env; set +a
 
 | Variable | Required | What it is |
 |---|---|---|
-| `REDDIT_CLIENT_ID` | yes | Reddit script app client ID |
-| `REDDIT_CLIENT_SECRET` | yes | Reddit script app secret |
-| `REDDIT_USER_AGENT` | yes (prod) | Descriptive user agent, see above |
+| `REDDIT_CLIENT_ID` | no | Reddit script app client ID. Reddit is read only when this and the secret are set |
+| `REDDIT_CLIENT_SECRET` | no | Reddit script app secret |
+| `REDDIT_USER_AGENT` | no | Descriptive user agent for Reddit, see above |
 | `REDDIT_USERNAME`, `REDDIT_PASSWORD` | no | Use the password grant instead of app-only OAuth |
+| `GITHUB_TOKEN` | no | GitHub token; GitHub is read only when set. Needs no permissions beyond public read |
+| `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | no | Sign in to Bluesky with an app password instead of the public API |
 | `ANTHROPIC_API_KEY` | yes | Claude API key |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-haiku-5-5` |
 | `APP_LOGIN_PASSWORD` | yes | Password for the web pages. Empty means nobody can sign in |
 | `APP_API_KEY` | yes | Bearer key for `/api/complaints`. Empty means every API request is refused |
 | `SESSION_SECRET` | prod | Signs the session cookie. Generate with `openssl rand -base64 64` |
-| `ID_HASH_KEY` | prod | Key for hashing Reddit item ids. Generate with `openssl rand -base64 48`. Changing it makes already-seen items get processed once more |
+| `ID_HASH_KEY` | prod | Key for hashing source item ids. Generate with `openssl rand -base64 48`. Changing it makes already-seen items get processed once more |
 | `CORS_ALLOWED_ORIGINS` | no | Comma-separated origins allowed to call the API from a browser, e.g. `https://app.example.com,https://admin.example.com`. Empty allows none |
 | `FETCH_INTERVAL_MINUTES` | no | Minutes between fetch runs, default `20`. Use a divisor of 60 (5, 10, 15, 20, 30) |
 | `DATABASE_URL` | prod | e.g. `sqlite:///var/lib/project-research/research.sqlite?mode=rwc` |
@@ -128,7 +166,15 @@ In development every variable is optional, so the server boots without them;
 the fetch job reports which credentials are missing. In production
 (`LOCO_ENV=production`) the server refuses to start if a required one is unset.
 
-Subreddits, keywords and other non-secret settings live under `settings:` in `config/development.yaml`
+The prompts sent to Claude (the instructions, the message sent with each item,
+and the description of each output field) are edited on the **Prompts** tab.
+The built-in text is the default; a saved edit is stored in `prompts` and used
+from the next fetch on, and **Reset to default** removes it. The privacy rules
+are part of the editable instructions; whatever they say, saved text is still
+scrubbed for emails, links, handles and phone numbers.
+
+Sources (subreddits, Hacker News on or off, pages to read per run), keywords
+and other non-secret settings live under `settings:` in `config/development.yaml`
 and `config/production.yaml`. Keywords are plain phrases (case-insensitive,
 whole words) or regular expressions prefixed with `re:`.
 
@@ -272,6 +318,9 @@ APP_API_KEY=
 REDDIT_CLIENT_ID=
 REDDIT_CLIENT_SECRET=
 REDDIT_USER_AGENT="server:project-research:v0.1.0 (by /u/your_username)"
+GITHUB_TOKEN=
+BLUESKY_HANDLE=
+BLUESKY_APP_PASSWORD=
 ANTHROPIC_API_KEY=
 
 CORS_ALLOWED_ORIGINS=
@@ -526,8 +575,13 @@ One summary, with the same fields as a list item. `404` if there is no such summ
 
 ```
 src/models/fetch_run.rs      one fetch pass: list → keyword filter → classify → save
-src/models/reddit.rs         Reddit API client (OAuth, rate limiting)
+src/models/sources/mod.rs    the shared item format and the list of sources
+src/models/sources/reddit.rs Reddit API client (OAuth, rate limiting)
+src/models/sources/hackernews.rs Hacker News API client
+src/models/sources/bluesky.rs Bluesky search client
+src/models/sources/github.rs GitHub issue and discussion search client
 src/models/classifier.rs     Claude classification with structured JSON output
+src/models/prompts.rs        default prompt text and saved edits
 src/models/keywords.rs       keyword pre-filter
 src/models/summaries.rs      summaries: filters, finders, trends
 src/models/seen_items.rs     dedupe: a keyed hash of every item ever looked at
@@ -535,6 +589,7 @@ src/models/privacy.rs        id hashing, time rounding, scrubbing of saved text
 src/models/settings.rs       typed `settings:` config
 src/controllers/complaints.rs public API
 src/controllers/summaries.rs internal API for the web pages, trends, "Fetch now"
+src/controllers/prompts.rs   internal API for the Prompts tab
 src/controllers/session.rs   sign-in
 src/tasks/fetch_summaries.rs `cargo loco task fetch_summaries`
 src/workers/fetch_summaries.rs background job for the "Fetch now" button

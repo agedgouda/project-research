@@ -6,7 +6,7 @@ use chrono::{TimeZone, Utc};
 use loco_rs::app::AppContext;
 use project_research::models::{
     classifier::{Category, Classification, Segment, TeamSize},
-    reddit::{ItemKind, RedditItem},
+    sources::{ItemKind, SourceItem},
     summaries,
 };
 
@@ -48,15 +48,15 @@ pub struct SummarySpec<'a> {
 }
 
 pub async fn create_summary(ctx: &AppContext, spec: SummarySpec<'_>) -> summaries::Model {
-    let reddit_id = format!("t3_{}", spec.label);
-    let item = RedditItem {
-        reddit_id: reddit_id.clone(),
+    let item = SourceItem {
+        source: "reddit",
+        id: format!("t3_{}", spec.label),
         kind: ItemKind::Post,
-        subreddit: spec.community.to_string(),
+        community: spec.community.to_string(),
         title: Some("Asana is too complicated".to_string()),
         body: "We are a 4 person agency. Email me at jane@example.com, u/jane_pm".to_string(),
-        author: "jane_pm".to_string(),
-        created_at: Utc
+        noise: false,
+        posted_at: Utc
             .with_ymd_and_hms(2026, 11, spec.day, 12, 34, 56)
             .single()
             .expect("valid date"),

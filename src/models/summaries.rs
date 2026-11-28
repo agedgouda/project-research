@@ -6,7 +6,7 @@ pub use super::_entities::summaries::{self, ActiveModel, Column, Entity, Model};
 use super::{
     classifier::{Category, Classification},
     privacy::coarse_time,
-    reddit::RedditItem,
+    sources::SourceItem,
 };
 pub type Summaries = Entity;
 
@@ -225,7 +225,7 @@ impl Model {
     /// never stored), or on database errors.
     pub async fn create_from(
         db: &DatabaseConnection,
-        item: &RedditItem,
+        item: &SourceItem,
         c: &Classification,
     ) -> ModelResult<Self> {
         let category = match c.category {
@@ -241,10 +241,10 @@ impl Model {
         let pain_points =
             serde_json::to_value(&c.pain_points).map_err(|e| ModelError::Message(e.to_string()))?;
         let summary = ActiveModel {
-            source: ActiveValue::Set(RedditItem::SOURCE.to_string()),
-            community: ActiveValue::Set(item.subreddit.clone()),
+            source: ActiveValue::Set(item.source.to_string()),
+            community: ActiveValue::Set(item.community.clone()),
             kind: ActiveValue::Set(item.kind.as_str().to_string()),
-            posted_at: ActiveValue::Set(coarse_time(item.created_at).into()),
+            posted_at: ActiveValue::Set(coarse_time(item.posted_at).into()),
             category: ActiveValue::Set(category.as_str().to_string()),
             current_tool: ActiveValue::Set(c.current_tool),
             pain_points: ActiveValue::Set(pain_points),

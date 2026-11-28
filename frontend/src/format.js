@@ -5,6 +5,21 @@ export const CATEGORY_LABELS = {
 
 export const SOURCE_LABELS = {
   reddit: 'Reddit',
+  hackernews: 'Hacker News',
+  bluesky: 'Bluesky',
+  github: 'GitHub',
+}
+
+const GITHUB_COMMUNITIES = {
+  issues: 'Issues',
+  discussions: 'Discussions',
+}
+
+const HN_COMMUNITIES = {
+  ask: 'Ask HN',
+  show: 'Show HN',
+  stories: 'Stories',
+  comments: 'Comments',
 }
 
 export function sourceLabel(source) {
@@ -14,6 +29,9 @@ export function sourceLabel(source) {
 // How a community is usually written on its site, e.g. r/agency on Reddit.
 export function communityLabel(source, community) {
   if (source === 'reddit') return `r/${community}`
+  if (source === 'hackernews') return HN_COMMUNITIES[community] || community
+  if (source === 'bluesky') return `"${community}"`
+  if (source === 'github') return GITHUB_COMMUNITIES[community] || community
   return community
 }
 

@@ -2,5 +2,6 @@
 
 pub mod prelude;
 
+pub mod prompts;
 pub mod seen_items;
 pub mod summaries;

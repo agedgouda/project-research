@@ -10,8 +10,8 @@ use crate::{
         summaries::{SummaryDetail, SummaryItem},
     },
     models::{
-        reddit::RedditItem,
         settings::Settings,
+        sources,
         summaries::{self, SummaryFilter},
     },
     workers::fetch_summaries::{Worker as FetchSummariesWorker, WorkerArgs as FetchSummariesArgs},
@@ -67,14 +67,12 @@ async fn meta(
     CurrentUser(_operator): CurrentUser<String>,
     State(ctx): State<AppContext>,
 ) -> Result<Response> {
-    // The configured subreddits, then any other community with summaries.
-    let mut communities: Vec<Community> = Settings::from_context(&ctx)?
-        .subreddits
+    // The communities the enabled sources read, then any other community
+    // that has summaries.
+    let settings = Settings::from_context(&ctx)?;
+    let mut communities: Vec<Community> = sources::configured_communities(&settings)
         .into_iter()
-        .map(|community| Community {
-            source: RedditItem::SOURCE.to_string(),
-            community,
-        })
+        .map(|(source, community)| Community { source, community })
         .collect();
     for (source, community) in summaries::Model::communities(&ctx.db).await? {
         let known = communities
@@ -84,11 +82,11 @@ async fn meta(
             communities.push(Community { source, community });
         }
     }
-    let mut sources: Vec<String> = communities.iter().map(|c| c.source.clone()).collect();
-    sources.sort();
-    sources.dedup();
+    let mut source_keys: Vec<String> = communities.iter().map(|c| c.source.clone()).collect();
+    source_keys.sort();
+    source_keys.dedup();
     format::json(Meta {
-        sources,
+        sources: source_keys,
         communities,
     })
 }

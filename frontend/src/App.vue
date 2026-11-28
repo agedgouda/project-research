@@ -36,8 +36,6 @@ async function logout() {
   <header v-if="route.name !== 'login'" class="topbar">
     <div class="topbar-nav">
       <RouterLink to="/" class="brand"><span> Research Project</span></RouterLink>
-      <RouterLink to="/" class="nav-link" exact-active-class="active">Summaries</RouterLink>
-      <RouterLink to="/trends" class="nav-link" active-class="active">Trends</RouterLink>
     </div>
     <div class="topbar-actions">
       <span v-if="fetchMessage" class="muted small">{{ fetchMessage }}</span>

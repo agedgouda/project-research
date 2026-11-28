@@ -52,4 +52,7 @@ export const api = {
   meta: () => request('GET', '/internal/meta'),
   trends: (params) => request('GET', `/internal/trends${query(params)}`),
   runFetch: () => request('POST', '/internal/fetch'),
+  prompts: () => request('GET', '/internal/prompts'),
+  savePrompt: (key, body) => request('PUT', `/internal/prompts/${encodeURIComponent(key)}`, { body }),
+  resetPrompt: (key) => request('DELETE', `/internal/prompts/${encodeURIComponent(key)}`),
 }

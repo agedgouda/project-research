@@ -8,6 +8,23 @@
 
 use regex::{Regex, RegexBuilder};
 
+/// The plain phrases among `entries`, as typed, for sources that can only
+/// be searched by text. `re:` patterns cannot be searched for and are left out.
+#[must_use]
+pub fn search_terms(entries: &[String]) -> Vec<String> {
+    let mut terms: Vec<String> = Vec::new();
+    for entry in entries {
+        let term = entry.trim();
+        if term.is_empty() || term.starts_with("re:") {
+            continue;
+        }
+        if !terms.iter().any(|t| t.eq_ignore_ascii_case(term)) {
+            terms.push(term.to_string());
+        }
+    }
+    terms
+}
+
 #[derive(Debug, Clone)]
 pub struct KeywordFilter {
     phrases: Vec<String>,
@@ -90,7 +107,23 @@ fn normalize(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::KeywordFilter;
+    use super::{search_terms, KeywordFilter};
+
+    #[test]
+    fn search_terms_are_the_plain_phrases() {
+        let entries = [
+            "too complicated",
+            "re:asana",
+            " Too Complicated ",
+            "learning curve",
+            "",
+        ]
+        .map(String::from);
+        assert_eq!(
+            search_terms(&entries),
+            vec!["too complicated", "learning curve"]
+        );
+    }
 
     fn filter(entries: &[&str]) -> KeywordFilter {
         let entries: Vec<String> = entries.iter().map(ToString::to_string).collect();

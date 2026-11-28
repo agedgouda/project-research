@@ -19,8 +19,8 @@ impl Task for FetchSummaries {
     async fn run(&self, app_context: &AppContext, _vars: &task::Vars) -> Result<()> {
         let r = fetch_run::run(app_context).await?;
         println!(
-            "scanned {} items ({} new, {} keyword matches); classified {}; saved {} summaries; {} not relevant; {} failures",
-            r.scanned, r.new_items, r.keyword_matches, r.classified, r.summaries_saved, r.not_relevant, r.failures
+            "scanned {} items ({} new, {} keyword matches); classified {}; saved {} summaries; {} not relevant; {} failures; {} left for the next run",
+            r.scanned, r.new_items, r.keyword_matches, r.classified, r.summaries_saved, r.not_relevant, r.failures, r.deferred
         );
         Ok(())
     }

@@ -1,5 +1,6 @@
-//! One pass of the content finder: list new posts and comments, pre-filter by
-//! keyword, classify the survivors, save an anonymous summary of each summary.
+//! One pass of the content finder: for every enabled source, list new posts
+//! and comments, pre-filter by keyword, classify the survivors, and save an
+//! anonymous summary of each relevant one.
 //!
 //! Run by the `fetch_summaries` task (on the scheduler, or by hand) and by the
 //! `FetchSummaries` worker (the "Fetch now" button).
@@ -8,15 +9,18 @@
 //! classified. Item ids are hashed before they touch the database or logs,
 //! and usernames are never stored, logged or looked up.
 
+use std::collections::HashMap;
+
 use loco_rs::prelude::*;
 
 use super::{
     classifier::{Category, Classifier, ClassifyError},
     keywords::KeywordFilter,
     privacy::hash_item_id,
-    reddit::{ItemKind, RedditClient, RedditItem},
+    prompts,
     seen_items::{self, Outcome},
     settings::Settings,
+    sources::{self, Feed, SourceClient, SourceItem},
     summaries,
 };
 
@@ -35,23 +39,26 @@ pub struct FetchReport {
     pub summaries_saved: u64,
     pub not_relevant: u64,
     pub failures: u64,
+    /// Keyword matches left for the next run by the per-source limit.
+    pub deferred: u64,
 }
 
 struct Run<'a> {
     db: &'a DatabaseConnection,
     settings: Settings,
     filter: KeywordFilter,
-    reddit: RedditClient,
     classifier: Classifier,
     report: FetchReport,
     consecutive_failures: u32,
+    /// Items each source has sent to the classifier this run.
+    sent: HashMap<&'static str, u64>,
 }
 
 /// Runs one fetch pass.
 ///
 /// # Errors
-/// When required settings are missing, the keyword list is invalid, or
-/// Reddit/the database fail in a way that makes continuing pointless.
+/// When no source is enabled, required settings are missing, the keyword
+/// list is invalid, or the database fails.
 pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
     let settings = Settings::from_context(ctx)?;
     let filter = KeywordFilter::new(&settings.keywords)
@@ -59,8 +66,17 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
     if filter.is_empty() {
         return Err(Error::Message("settings.keywords is empty".to_string()));
     }
-    let reddit = RedditClient::new(&settings.reddit)?;
-    let classifier = Classifier::new(&settings.anthropic)?;
+    let (mut clients, skipped) = sources::enabled(&settings)?;
+    if clients.is_empty() {
+        return Err(Error::Message(format!(
+            "no source is enabled: {}",
+            skipped.join("; ")
+        )));
+    }
+    for reason in &skipped {
+        tracing::info!(reason = %reason, "source skipped");
+    }
+    let classifier = Classifier::new(&settings.anthropic, prompts::Model::current(&ctx.db).await?)?;
     if settings.privacy.id_hash_key.is_empty() {
         tracing::warn!("ID_HASH_KEY is not set; item hashes are unkeyed");
     }
@@ -78,20 +94,17 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
         db: &ctx.db,
         settings,
         filter,
-        reddit,
         classifier,
         report: FetchReport::default(),
         consecutive_failures: 0,
+        sent: HashMap::new(),
     };
-    tracing::info!(
-        subreddits = run.settings.subreddits.len(),
-        "content fetch started"
-    );
-    let subreddits = run.settings.subreddits.clone();
-    'outer: for subreddit in &subreddits {
-        for kind in [ItemKind::Post, ItemKind::Comment] {
-            if let Err(err) = run.scan(subreddit, kind).await {
-                tracing::error!(subreddit, kind = kind.as_str(), error = %err, "scan failed");
+    let names: Vec<&str> = clients.iter().map(SourceClient::name).collect();
+    tracing::info!(sources = ?names, "content fetch started");
+    'outer: for client in &mut clients {
+        for feed in client.feeds() {
+            if let Err(err) = run.scan(client, &feed).await {
+                tracing::error!(feed = %feed.label(), error = %err, "scan failed");
                 run.report.failures += 1;
             }
             if run.consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
@@ -109,27 +122,25 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
         summaries_saved = r.summaries_saved,
         not_relevant = r.not_relevant,
         failures = r.failures,
+        deferred = r.deferred,
         "content fetch finished"
     );
     Ok(r)
 }
 
 impl Run<'_> {
-    fn hash(&self, item: &RedditItem) -> String {
-        hash_item_id(&self.settings.privacy.id_hash_key, &item.reddit_id)
+    fn hash(&self, item: &SourceItem) -> String {
+        hash_item_id(&self.settings.privacy.id_hash_key, &item.id)
     }
 
-    /// Walks a subreddit listing newest-first until it reaches items seen on
-    /// an earlier run, or `max_pages` pages.
-    async fn scan(&mut self, subreddit: &str, kind: ItemKind) -> Result<()> {
-        let mut after: Option<String> = None;
-        for _ in 0..self.settings.max_pages.max(1) {
-            let page = self
-                .reddit
-                .listing(subreddit, kind, after.as_deref())
-                .await?;
+    /// Walks a feed newest-first until it reaches items seen on an earlier
+    /// run, or the source's page limit.
+    async fn scan(&mut self, client: &mut SourceClient, feed: &Feed) -> Result<()> {
+        let mut cursor: Option<String> = None;
+        for _ in 0..client.max_pages().max(1) {
+            let page = client.page(feed, cursor.as_deref()).await?;
             self.report.scanned += page.items.len() as u64;
-            let items: Vec<(String, RedditItem)> = page
+            let items: Vec<(String, SourceItem)> = page
                 .items
                 .into_iter()
                 .map(|item| (self.hash(&item), item))
@@ -139,12 +150,21 @@ impl Run<'_> {
             let reached_seen = !seen.is_empty();
 
             let mut skipped = Vec::new();
+            let mut limited = false;
             for (hash, item) in items.into_iter().filter(|(h, _)| !seen.contains(h)) {
                 self.report.new_items += 1;
-                if item.is_noise() || !self.filter.matches(&item.searchable_text()) {
+                if item.noise || !self.filter.matches(&item.searchable_text()) {
                     skipped.push(hash);
                     continue;
                 }
+                let sent = self.sent.entry(item.source).or_default();
+                if *sent >= self.settings.max_classified_per_source {
+                    // Left unmarked, so a later run picks it up.
+                    self.report.deferred += 1;
+                    limited = true;
+                    continue;
+                }
+                *sent += 1;
                 self.report.keyword_matches += 1;
                 self.process(&hash, &item).await?;
                 if self.consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
@@ -154,18 +174,19 @@ impl Run<'_> {
             seen_items::Model::mark_all(self.db, &skipped, Outcome::Filtered).await?;
 
             if reached_seen
-                || page.after.is_none()
+                || limited
+                || page.next.is_none()
                 || self.consecutive_failures >= MAX_CONSECUTIVE_FAILURES
             {
                 break;
             }
-            after = page.after;
+            cursor = page.next;
         }
         Ok(())
     }
 
     /// Classifies one keyword match and stores its summary if relevant.
-    async fn process(&mut self, hash: &str, item: &RedditItem) -> Result<()> {
+    async fn process(&mut self, hash: &str, item: &SourceItem) -> Result<()> {
         if !seen_items::Model::claim(self.db, hash).await? {
             return Ok(());
         }

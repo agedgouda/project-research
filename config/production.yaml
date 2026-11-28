@@ -4,10 +4,12 @@
 # `default` refuses to boot when X is unset, which beats running with an
 # empty password or key.
 #
-# Required: DATABASE_URL, HOST, SESSION_SECRET, REDDIT_CLIENT_ID,
-# REDDIT_CLIENT_SECRET, REDDIT_USER_AGENT, ANTHROPIC_API_KEY,
+# Required: DATABASE_URL, HOST, SESSION_SECRET, ANTHROPIC_API_KEY,
 # APP_LOGIN_PASSWORD, APP_API_KEY, ID_HASH_KEY.
-# Optional: CORS_ALLOWED_ORIGINS, FETCH_INTERVAL_MINUTES, REDDIT_USERNAME,
+# Optional: REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET (Reddit is read only
+# when both are set), REDDIT_USER_AGENT, CORS_ALLOWED_ORIGINS,
+# FETCH_INTERVAL_MINUTES, REDDIT_USERNAME, GITHUB_TOKEN (GitHub is read only
+# when set), BLUESKY_HANDLE and BLUESKY_APP_PASSWORD,
 # REDDIT_PASSWORD, ANTHROPIC_MODEL, PORT, BINDING, LOG_LEVEL.
 
 logger:
@@ -69,11 +71,46 @@ scheduler:
 
 settings:
   reddit:
-    client_id: '<%= get_env(name="REDDIT_CLIENT_ID") %>'
-    client_secret: '<%= get_env(name="REDDIT_CLIENT_SECRET") %>'
+    client_id: '<%= get_env(name="REDDIT_CLIENT_ID", default="") %>'
+    client_secret: '<%= get_env(name="REDDIT_CLIENT_SECRET", default="") %>'
     username: '<%= get_env(name="REDDIT_USERNAME", default="") %>'
     password: '<%= get_env(name="REDDIT_PASSWORD", default="") %>'
-    user_agent: '<%= get_env(name="REDDIT_USER_AGENT") %>'
+    user_agent: '<%= get_env(name="REDDIT_USER_AGENT", default="server:project-research:v0.1.0 (read-only content research)") %>'
+    # Read only when REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET are set.
+    max_pages: 3
+    subreddits:
+      - projectmanagement
+      - agency
+      - smallbusiness
+      - freelance
+      - consulting
+      - Entrepreneur
+      - marketing
+      - asana
+      - mondaydotcom
+      - clickup
+      - trello
+      - notion
+  # Hacker News: official API, no credentials needed.
+  hackernews:
+    enabled: true
+    max_pages: 5
+  # Bluesky: searched by the plain keywords below. Public API; signs in
+  # with an app password when BLUESKY_HANDLE and BLUESKY_APP_PASSWORD are set.
+  bluesky:
+    enabled: true
+    handle: '<%= get_env(name="BLUESKY_HANDLE", default="") %>'
+    app_password: '<%= get_env(name="BLUESKY_APP_PASSWORD", default="") %>'
+    lang: en
+    max_pages: 2
+  # GitHub issues and discussions, searched by the plain keywords below
+  # across all public repositories. Read only when GITHUB_TOKEN is set.
+  github:
+    token: '<%= get_env(name="GITHUB_TOKEN", default="") %>'
+    lookback_days: 2
+    max_pages: 2
+  # Most keyword matches one source sends to Claude per run; the rest wait.
+  max_classified_per_source: 100
   anthropic:
     api_key: '<%= get_env(name="ANTHROPIC_API_KEY") %>'
     model: '<%= get_env(name="ANTHROPIC_MODEL", default="claude-haiku-5-5") %>'
@@ -85,20 +122,6 @@ settings:
   access:
     login_password: '<%= get_env(name="APP_LOGIN_PASSWORD") %>'
     api_key: '<%= get_env(name="APP_API_KEY") %>'
-  max_pages: 3
-  subreddits:
-    - projectmanagement
-    - agency
-    - smallbusiness
-    - freelance
-    - consulting
-    - Entrepreneur
-    - marketing
-    - asana
-    - mondaydotcom
-    - clickup
-    - trello
-    - notion
   keywords:
     - too complicated
     - too complex

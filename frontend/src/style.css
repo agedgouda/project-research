@@ -45,8 +45,14 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 48px; }
 .brand { font-weight: 700; font-size: 16px; color: var(--text); }
 .brand span { color: var(--accent); }
 .topbar-nav { display: flex; align-items: center; gap: 16px; }
-.nav-link { color: var(--muted); font-weight: 600; }
-.nav-link.active { color: var(--text); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.tab {
+  background: none; border: none; border-bottom: 2px solid transparent; font: inherit; cursor: pointer;
+  padding: 8px 14px; color: var(--muted); font-weight: 600;
+  margin-bottom: -1px;
+}
+.tab:hover { color: var(--text); text-decoration: none; }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); }
 .topbar-actions { display: flex; gap: 8px; align-items: center; }
 
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
@@ -111,3 +117,10 @@ table.data { width: 100%; border-collapse: collapse; }
 .login { display: flex; justify-content: center; padding-top: 12vh; }
 .login-card { width: 320px; display: flex; flex-direction: column; gap: 8px; }
 .login-card h1 { font-size: 18px; }
+
+.prompt-group { margin-top: 20px; }
+.prompt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.prompt-label { font-weight: 600; }
+.prompt-help { margin: 2px 0 8px; }
+.prompt textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.prompt-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
