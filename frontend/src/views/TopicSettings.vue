@@ -3,23 +3,23 @@ import { computed, reactive, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { formatDate, SOURCE_NAMES } from '../format.js'
 
-// Create and edit topics, and manage each topic's categories. Categories are
+// One topic's settings: name, on/off, sources, subreddits, keywords, and its
+// categories. With no topic it is the form for a new one. Categories are
 // added automatically from the data; edits here always win and apply going
 // forward (a merge also moves existing summaries).
 const props = defineProps({
-  topics: { type: Array, required: true },
+  topic: { type: Object, default: null },
   sources: { type: Array, required: true },
 })
 const emit = defineEmits(['saved'])
 
 const NEW_DAYS = 7
-const selectedId = ref(props.topics[0]?.id ?? 'new')
 const form = reactive({ name: '', enabled: true, sources: [], subreddits: '', keywords: '' })
 const saving = ref(false)
 const message = ref('')
 const error = ref('')
 
-const selected = computed(() => props.topics.find((t) => t.id === selectedId.value) || null)
+const selected = computed(() => props.topic)
 const active = computed(() => (selected.value?.categories || []).filter((c) => c.active))
 const dropped = computed(() => (selected.value?.categories || []).filter((c) => !c.active))
 
@@ -40,7 +40,8 @@ function fill(topic) {
   error.value = ''
 }
 
-watch(selected, fill, { immediate: true })
+// Refill only when a different topic is shown, so "Saved" stays visible.
+watch(() => props.topic?.id, () => fill(props.topic), { immediate: true })
 
 async function save() {
   saving.value = true
@@ -58,7 +59,6 @@ async function save() {
       ? await api.updateTopic(selected.value.id, body)
       : await api.createTopic(body)
     emit('saved', saved)
-    selectedId.value = saved.id
     message.value = 'Saved'
   } catch (e) {
     error.value = e.message
@@ -120,24 +120,7 @@ async function add() {
 </script>
 
 <template>
-  <div class="topics-layout">
-    <nav class="card topic-list">
-      <button
-        v-for="t in topics"
-        :key="t.id"
-        class="topic-item"
-        :class="{ active: t.id === selectedId }"
-        @click="selectedId = t.id"
-      >
-        <span>{{ t.name }}</span>
-        <span v-if="!t.enabled" class="muted small">off</span>
-      </button>
-      <button class="btn" :class="{ 'btn-primary': selectedId === 'new' }" @click="selectedId = 'new'">
-        New topic
-      </button>
-    </nav>
-
-    <div>
+  <div>
       <section class="card topic-form">
         <h2>{{ selected ? 'Topic' : 'New topic' }}</h2>
         <label class="field">
@@ -251,21 +234,10 @@ async function add() {
           </ul>
         </details>
       </section>
-    </div>
   </div>
 </template>
 
 <style scoped>
-.topics-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 800px) { .topics-layout { grid-template-columns: 1fr; } }
-.topic-list { display: flex; flex-direction: column; gap: 4px; }
-.topic-item {
-  display: flex; justify-content: space-between; gap: 8px; text-align: left;
-  background: none; border: 1px solid transparent; border-radius: 6px; padding: 6px 8px;
-  font: inherit; color: var(--text); cursor: pointer;
-}
-.topic-item:hover { border-color: var(--border); }
-.topic-item.active { border-color: var(--accent); }
 .topic-form { display: flex; flex-direction: column; gap: 12px; }
 .field { display: flex; flex-direction: column; gap: 4px; border: none; padding: 0; margin: 0; }
 .field legend { padding: 0; margin-bottom: 4px; }

@@ -110,7 +110,7 @@ async fn creates_and_edits_topics_and_categories() {
             .await;
         assert_eq!(res.status_code(), 400);
 
-        let res = request.get("/internal/topics").add_cookie(cookie).await;
+        let res = request.get("/internal/topics").add_cookie(cookie.clone()).await;
         let list: Value = res.json();
         assert!(list["topics"]
             .as_array()
@@ -118,6 +118,14 @@ async fn creates_and_edits_topics_and_categories() {
             .iter()
             .any(|t| t["id"] == id));
         assert_eq!(list["sources"], json!(["reddit", "hackernews", "bluesky", "github"]));
+
+        let res = request
+            .get(&format!("/internal/topics/{id}"))
+            .add_cookie(cookie.clone())
+            .await;
+        let one: Value = res.json();
+        assert_eq!(one["name"], "CRM pain");
+        assert_eq!(one["summary_count"], 0);
         let _ = ctx;
     })
     .await;

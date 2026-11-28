@@ -58,6 +58,7 @@ export const api = {
   resetPrompt: (topicId, key) =>
     request('DELETE', `/internal/topics/${topicId}/prompts/${encodeURIComponent(key)}`),
   topics: () => request('GET', '/internal/topics'),
+  getTopic: (id) => request('GET', `/internal/topics/${id}`),
   createTopic: (topic) => request('POST', '/internal/topics', topic),
   updateTopic: (id, topic) => request('PUT', `/internal/topics/${id}`, topic),
   addCategory: (id, category) => request('POST', `/internal/topics/${id}/categories`, category),

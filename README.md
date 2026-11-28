@@ -9,14 +9,17 @@ subreddit, or Ask HN).
 
 ## Topics
 
-A topic is one research search, set up on the **Topics** tab:
+A topic is one research search. The main page lists every topic, and each
+topic has its own page with **Summaries**, **Trends**, **Prompts** and
+**Settings** tabs. **New topic** opens a fresh page; saving it opens the new
+topic's page. A topic's settings are:
 
 - **Keywords:** plain phrases (whole words, any case) or regular expressions
   starting with `re:`. Only items that match one are sent to Claude.
 - **Sources:** which of Reddit, Hacker News, Bluesky and GitHub it reads, and
   for Reddit, which subreddits.
-- **Prompts:** the text sent to Claude, on the **Prompts** tab for the
-  topic picked above the tabs. `{topic}` becomes the topic's name.
+- **Prompts:** the text sent to Claude, on the topic's **Prompts** tab.
+  `{topic}` becomes the topic's name.
 - **Categories:** see below.
 - **On/off:** a topic that is off is not fetched; its summaries stay.
 
@@ -35,7 +38,7 @@ summaries are filed under **Other**. After each run, for each topic:
 - after that, when at least 20 new summaries, and 15% or more of those saved
   since the last addition, land in Other, it proposes up to 3 more.
 
-The app only ever adds categories. On the Topics tab you can rename one or
+The app only ever adds categories. On the topic's Settings tab you can rename one or
 edit its description (its history continues under the new name), add your
 own, drop one, or merge one into another. Changes apply to summaries saved
 from then on; a merge also moves the merged category's existing summaries.
@@ -212,7 +215,7 @@ stored in `prompts` for that topic and used from the next fetch on, and
 are part of the editable instructions; whatever they say, saved text is still
 scrubbed for emails, links, handles and phone numbers.
 
-Keywords and subreddits are set per topic on the **Topics** tab. Which
+Keywords and subreddits are set per topic on its **Settings** tab. Which
 sources are switched on, pages to read per run and other non-secret settings
 live under `settings:` in `config/development.yaml` and
 `config/production.yaml`.
@@ -634,7 +637,7 @@ src/models/settings.rs       typed `settings:` config
 src/controllers/complaints.rs public API
 src/controllers/summaries.rs internal API for the web pages, trends, "Fetch now"
 src/controllers/prompts.rs   internal API for the Prompts tab
-src/controllers/topics.rs    internal API for the Topics tab
+src/controllers/topics.rs    internal API for topic pages and settings
 src/controllers/session.rs   sign-in
 src/tasks/fetch_summaries.rs `cargo loco task fetch_summaries`
 src/workers/fetch_summaries.rs background job for the "Fetch now" button

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::prompts::bad_request;
 use crate::models::{
+    summaries,
     topic_categories::{self, CategoryParams, CategoryView, ORIGIN_PERSON},
     topics::{self, TopicParams, TopicView, SOURCES},
 };
@@ -16,6 +17,9 @@ pub struct TopicDetail {
     #[serde(flatten)]
     pub topic: TopicView,
     pub categories: Vec<CategoryView>,
+    pub summary_count: u64,
+    /// Summaries of content posted in the last 7 days.
+    pub summaries_this_week: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -37,9 +41,12 @@ async fn detail(db: &DatabaseConnection, topic: &topics::Model) -> Result<TopicD
         .map(CategoryView::from)
         .collect();
     categories.sort_by_key(|c| !c.active);
+    let (summary_count, summaries_this_week) = summaries::Model::counts_for(db, topic.id).await?;
     Ok(TopicDetail {
         topic: TopicView::from(topic),
         categories,
+        summary_count,
+        summaries_this_week,
     })
 }
 
@@ -61,6 +68,15 @@ async fn list(
         topics: out,
         sources: SOURCES,
     })
+}
+
+#[debug_handler]
+async fn show(
+    CurrentUser(_operator): CurrentUser<String>,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+) -> Result<Response> {
+    render(&ctx.db, id).await
 }
 
 #[debug_handler]
@@ -148,6 +164,7 @@ pub fn routes() -> Routes {
         .prefix("/internal/topics")
         .add("/", get(list))
         .add("/", post(create))
+        .add("/{id}", get(show))
         .add("/{id}", put(update))
         .add("/{id}/categories", post(add_category))
         .add("/{id}/categories/{key}", put(edit_category))

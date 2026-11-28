@@ -188,6 +188,18 @@ impl Model {
         Ok((rows, total))
     }
 
+    /// How many summaries a topic has, in all and posted in the last 7 days.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub async fn counts_for(db: &DatabaseConnection, topic_id: i64) -> ModelResult<(u64, u64)> {
+        let all = Entity::find().filter(Column::TopicId.eq(topic_id));
+        let week_ago: DateTimeWithTimeZone = (Utc::now() - chrono::Duration::days(7)).into();
+        let total = all.clone().count(db).await?;
+        let recent = all.filter(Column::PostedAt.gte(week_ago)).count(db).await?;
+        Ok((total, recent))
+    }
+
     /// Distinct (source, community) pairs that have summaries, for the filter
     /// dropdowns.
     ///

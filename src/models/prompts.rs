@@ -73,7 +73,7 @@ numbers, links, or verbatim quotes. Describe teams generically (for example \
     PromptDef {
         key: "field.category",
         label: "Category",
-        help: "The topic's categories and their descriptions (edited on the Topics tab) are added after this text, with other and not_relevant.",
+        help: "The topic's categories and their descriptions (edited on the Settings tab) are added after this text, with other and not_relevant.",
         default: "Pick the category below that fits best. Use other when none fits, and not_relevant when the content is not about the topic.",
     },
     PromptDef {

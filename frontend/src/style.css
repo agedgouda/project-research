@@ -123,5 +123,13 @@ table.data { width: 100%; border-collapse: collapse; }
 .prompt textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .prompt-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 
-.topic-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-.topic-picker { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.page-head .btn { margin-left: auto; }
+.page-title { font-size: 20px; margin: 0; }
+.topic-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.topic-card { display: flex; flex-direction: column; gap: 10px; color: var(--text); }
+.topic-card:hover { border-color: var(--accent); text-decoration: none; }
+.topic-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.topic-stats { display: flex; gap: 20px; }
+.stat-value-sm { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pill-off { background: var(--border); color: var(--muted); }

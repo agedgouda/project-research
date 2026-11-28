@@ -31,7 +31,14 @@ onMounted(async () => {
 </script>
 
 <template>
-  <RouterLink to="/" class="back muted small">← All summaries</RouterLink>
+  <RouterLink
+    v-if="item"
+    :to="{ name: 'topic', params: { id: String(item.topic_id) } }"
+    class="back muted small"
+  >
+    ← {{ topic ? topic.name : 'Back to the topic' }}
+  </RouterLink>
+  <RouterLink v-else :to="{ name: 'topics' }" class="back muted small">← All topics</RouterLink>
   <p v-if="error" class="error">{{ error }}</p>
 
   <div v-if="item" class="detail">

@@ -115,7 +115,7 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
     }
     if topic_runs.is_empty() {
         return Err(Error::Message(
-            "no topic is enabled: turn one on in the Topics tab".to_string(),
+            "no topic is enabled: turn one on in its Settings tab".to_string(),
         ));
     }
 
