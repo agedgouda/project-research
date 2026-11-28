@@ -35,7 +35,7 @@ async function logout() {
 <template>
   <header v-if="route.name !== 'login'" class="topbar">
     <div class="topbar-nav">
-      <RouterLink to="/" class="brand">ProjectHQ <span>Research</span></RouterLink>
+      <RouterLink to="/" class="brand"><span> Research Project</span></RouterLink>
       <RouterLink to="/" class="nav-link" exact-active-class="active">Summaries</RouterLink>
       <RouterLink to="/trends" class="nav-link" active-class="active">Trends</RouterLink>
     </div>
