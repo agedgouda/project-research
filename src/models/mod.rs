@@ -8,3 +8,5 @@ pub mod seen_items;
 pub mod settings;
 pub mod sources;
 pub mod summaries;
+pub mod topic_categories;
+pub mod topics;

@@ -5,3 +5,5 @@ pub mod prelude;
 pub mod prompts;
 pub mod seen_items;
 pub mod summaries;
+pub mod topic_categories;
+pub mod topics;

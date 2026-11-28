@@ -5,9 +5,11 @@
 use chrono::{TimeZone, Utc};
 use loco_rs::app::AppContext;
 use project_research::models::{
-    classifier::{Category, Classification, Segment, TeamSize},
+    classifier::{Classification, Segment, TeamSize},
     sources::{ItemKind, SourceItem},
     summaries,
+    topic_categories::{self, CategoryParams, ORIGIN_INITIAL},
+    topics::{self, TopicParams},
 };
 
 /// Fields that would identify a person or an item, or that would make a
@@ -42,12 +44,56 @@ pub struct SummarySpec<'a> {
     /// A word put in the summary so a test can find this summary by search.
     pub label: &'a str,
     pub community: &'a str,
-    pub category: Category,
+    /// A category key of the test topic, or `other`.
+    pub category: &'a str,
     pub relevance: i64,
     pub day: u32,
 }
 
+/// The topic the tests save summaries under, created on first use with the
+/// categories `too_complex` and `no_tool`.
+pub async fn test_topic(ctx: &AppContext) -> topics::Model {
+    if let Some(topic) = topics::Model::all(&ctx.db)
+        .await
+        .expect("topics")
+        .into_iter()
+        .find(|t| t.name == "Test topic")
+    {
+        return topic;
+    }
+    let topic = topics::Model::create(
+        &ctx.db,
+        &TopicParams {
+            name: "Test topic".to_string(),
+            enabled: true,
+            sources: vec!["reddit".to_string()],
+            subreddits: vec!["agency".to_string()],
+            keywords: vec!["too complicated".to_string()],
+        },
+    )
+    .await
+    .expect("topic created");
+    for (name, definition) in [
+        ("Too complex", "A tool is too complicated."),
+        ("No tool", "No tool yet and wants one."),
+    ] {
+        topic_categories::Model::add(
+            &ctx.db,
+            topic.id,
+            &CategoryParams {
+                name: name.to_string(),
+                definition: definition.to_string(),
+            },
+            ORIGIN_INITIAL,
+        )
+        .await
+        .expect("category added");
+    }
+    topic
+}
+
 pub async fn create_summary(ctx: &AppContext, spec: SummarySpec<'_>) -> summaries::Model {
+    let topic = test_topic(ctx).await;
     let item = SourceItem {
         source: "reddit",
         id: format!("t3_{}", spec.label),
@@ -62,7 +108,8 @@ pub async fn create_summary(ctx: &AppContext, spec: SummarySpec<'_>) -> summarie
             .expect("valid date"),
     };
     let classification = Classification {
-        category: spec.category,
+        category: spec.category.to_string(),
+        theme: format!("{} theme", spec.label),
         current_tool: Some("Asana".to_string()),
         pain_points: vec!["too many settings".to_string(), "ask u/jane_pm".to_string()],
         segment: Segment::Agency,
@@ -73,7 +120,7 @@ pub async fn create_summary(ctx: &AppContext, spec: SummarySpec<'_>) -> summarie
             spec.label
         ),
     };
-    summaries::Model::create_from(&ctx.db, &item, &classification)
+    summaries::Model::create_from(&ctx.db, topic.id, &item, &classification)
         .await
         .expect("summary saved")
 }

@@ -1,11 +1,13 @@
 //! The internal API behind the web pages.
 
 use loco_rs::testing::prelude::*;
-use project_research::{app::App, models::classifier::Category};
+use project_research::app::App;
 use serde_json::{json, Value};
 use serial_test::serial;
 
-use super::support::{assert_anonymous, clear_secret, create_summary, runtime_secret, SummarySpec};
+use super::support::{
+    assert_anonymous, clear_secret, create_summary, runtime_secret, test_topic, SummarySpec,
+};
 
 const PASSWORD_VAR: &str = "APP_LOGIN_PASSWORD";
 const COOKIE: &str = "project_research_session";
@@ -20,7 +22,14 @@ async fn requires_sign_in() {
             401
         );
         assert_eq!(request.post("/internal/fetch").await.status_code(), 401);
-        assert_eq!(request.get("/internal/trends").await.status_code(), 401);
+        assert_eq!(
+            request
+                .get("/internal/trends?topic_id=1")
+                .await
+                .status_code(),
+            401
+        );
+        assert_eq!(request.get("/internal/topics").await.status_code(), 401);
     })
     .await;
 }
@@ -42,7 +51,7 @@ async fn lists_and_searches_summaries() {
             SummarySpec {
                 label: "xray",
                 community: "agency",
-                category: Category::TooComplex,
+                category: "too_complex",
                 relevance: 8,
                 day: 10,
             },
@@ -53,7 +62,7 @@ async fn lists_and_searches_summaries() {
             SummarySpec {
                 label: "yankee",
                 community: "freelance",
-                category: Category::NoTool,
+                category: "no_tool",
                 relevance: 5,
                 day: 11,
             },
@@ -146,11 +155,11 @@ async fn summarises_trends_by_week() {
         let cookie = res.cookie(COOKIE);
 
         for (label, community, category, relevance, day) in [
-            ("alpha", "agency", Category::TooComplex, 8, 10),
-            ("bravo", "freelance", Category::NoTool, 4, 17),
-            ("charlie", "agency", Category::NoTool, 7, 23),
+            ("alpha", "agency", "too_complex", 8, 10),
+            ("bravo", "freelance", "no_tool", 4, 17),
+            ("charlie", "agency", "no_tool", 7, 23),
             // outside the four weeks asked for
-            ("delta", "agency", Category::TooComplex, 9, 1),
+            ("delta", "agency", "too_complex", 9, 1),
         ] {
             create_summary(
                 &ctx,
@@ -165,18 +174,28 @@ async fn summarises_trends_by_week() {
             .await;
         }
 
+        let topic = test_topic(&ctx).await;
         let res = request
-            .get("/internal/trends?weeks=4&until=2026-11-27")
-            .add_cookie(cookie)
+            .get(&format!(
+                "/internal/trends?topic_id={}&weeks=4&until=2026-11-27",
+                topic.id
+            ))
+            .add_cookie(cookie.clone())
             .await;
         assert_eq!(res.status_code(), 200);
         let body: Value = res.json();
         assert_anonymous(&body);
         assert_eq!(body["since"], "2026-11-02");
         assert_eq!(body["total"], 3);
-        assert_eq!(body["too_complex"], 1);
-        assert_eq!(body["no_tool"], 2);
         assert_eq!(body["avg_relevance"], 6.3);
+        assert_eq!(
+            body["categories"],
+            json!([
+                { "key": "too_complex", "name": "Too complex", "active": true, "count": 1 },
+                { "key": "no_tool", "name": "No tool", "active": true, "count": 2 },
+                { "key": "other", "name": "Other", "active": true, "count": 0 }
+            ])
+        );
 
         let weeks: Vec<(String, u64, u64)> = body["weeks"]
             .as_array()
@@ -185,8 +204,8 @@ async fn summarises_trends_by_week() {
             .map(|w| {
                 (
                     w["week_start"].as_str().unwrap().to_string(),
-                    w["too_complex"].as_u64().unwrap(),
-                    w["no_tool"].as_u64().unwrap(),
+                    w["counts"]["too_complex"].as_u64().unwrap_or(0),
+                    w["counts"]["no_tool"].as_u64().unwrap_or(0),
                 )
             })
             .collect();
@@ -209,6 +228,12 @@ async fn summarises_trends_by_week() {
                 { "source": "reddit", "community": "freelance", "count": 1 }
             ])
         );
+
+        let res = request
+            .get("/internal/trends?topic_id=999999")
+            .add_cookie(cookie)
+            .await;
+        assert_eq!(res.status_code(), 404, "unknown topic");
     })
     .await;
     clear_secret(PASSWORD_VAR);

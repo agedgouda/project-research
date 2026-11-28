@@ -20,14 +20,13 @@ const PDS_API: &str = "https://bsky.social/xrpc";
 pub struct BlueskyClient {
     http: reqwest::Client,
     settings: BlueskySettings,
-    terms: Vec<String>,
     session: Option<String>,
 }
 
 impl BlueskyClient {
     /// # Errors
     /// When the HTTP client cannot be built.
-    pub fn new(settings: &BlueskySettings, terms: Vec<String>) -> Result<Self> {
+    pub fn new(settings: &BlueskySettings) -> Result<Self> {
         let http = reqwest::Client::builder()
             .user_agent(settings.user_agent.clone())
             .timeout(Duration::from_secs(20))
@@ -36,14 +35,8 @@ impl BlueskyClient {
         Ok(Self {
             http,
             settings: settings.clone(),
-            terms,
             session: None,
         })
-    }
-
-    #[must_use]
-    pub fn terms(&self) -> &[String] {
-        &self.terms
     }
 
     #[must_use]

@@ -1,6 +1,15 @@
-export const CATEGORY_LABELS = {
-  too_complex: 'Too complex',
-  no_tool: 'No tool yet',
+// A category's name from the topic's categories; "other" when none fits.
+export function categoryLabel(topic, key) {
+  if (key === 'other') return 'Other'
+  const c = topic?.categories?.find((c) => c.key === key)
+  return c ? c.name : key
+}
+
+export const SOURCE_NAMES = {
+  reddit: 'Reddit',
+  hackernews: 'Hacker News',
+  bluesky: 'Bluesky',
+  github: 'GitHub',
 }
 
 export const SOURCE_LABELS = {

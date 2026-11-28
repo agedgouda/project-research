@@ -1,10 +1,45 @@
 # Research Project
 
-Collects anonymous summaries of online content where people say their
-project management tool is too complicated, or that they have no tool yet and
-need one, and charts the trends. It is aimed at independent PMs and PMs at
-small companies and agencies. Each summary records its `source` (e.g.
-`reddit`, `hackernews`) and `community` (e.g. a subreddit, or Ask HN).
+Collects anonymous summaries of online content for market research topics,
+sorts them into categories found in the data, and charts the trends. The
+first topic, "PM tools too complex", looks for people who find their project
+management tool too complicated or have no tool yet. Each summary records its
+topic, `source` (e.g. `reddit`, `hackernews`) and `community` (e.g. a
+subreddit, or Ask HN).
+
+## Topics
+
+A topic is one research search, set up on the **Topics** tab:
+
+- **Keywords:** plain phrases (whole words, any case) or regular expressions
+  starting with `re:`. Only items that match one are sent to Claude.
+- **Sources:** which of Reddit, Hacker News, Bluesky and GitHub it reads, and
+  for Reddit, which subreddits.
+- **Prompts:** the text sent to Claude, on the **Prompts** tab for the
+  topic picked above the tabs. `{topic}` becomes the topic's name.
+- **Categories:** see below.
+- **On/off:** a topic that is off is not fetched; its summaries stay.
+
+Each source is read once per run, and every item is checked against every
+topic that reads that source, so one post can count for several topics. Each
+topic keeps its own record of items it has seen.
+
+### Categories come from the data
+
+Every summary gets a category and a short, general **theme** (e.g. "too many
+settings for a small team"). A new topic starts with no categories, so its
+summaries are filed under **Other**. After each run, for each topic:
+
+- once at least 20 summaries sit in Other, Claude groups their themes into
+  up to 8 categories, which are added automatically;
+- after that, when at least 20 new summaries, and 15% or more of those saved
+  since the last addition, land in Other, it proposes up to 3 more.
+
+The app only ever adds categories. On the Topics tab you can rename one or
+edit its description (its history continues under the new name), add your
+own, drop one, or merge one into another. Changes apply to summaries saved
+from then on; a merge also moves the merged category's existing summaries.
+Summaries already in Other are not re-sorted when categories are added.
 
 The app only reads, through each source's official API. It never posts,
 votes or replies, and it stores no data that identifies anyone (see Privacy
@@ -17,11 +52,11 @@ below).
 | Hacker News | nothing (official API, no key) | Ask HN, Show HN, other stories, comments |
 | Bluesky | nothing (public API); optionally `BLUESKY_HANDLE` + `BLUESKY_APP_PASSWORD` to sign in | the keyword that found the post |
 | GitHub | `GITHUB_TOKEN` (a fine-grained token with no extra permissions) | Issues, Discussions |
-| Reddit | an approved Reddit app (`REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`) | the subreddits in `settings.reddit.subreddits` |
+| Reddit | an approved Reddit app (`REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`) | the subreddits each topic lists |
 
 Hacker News and Reddit are read as feeds of new items. Bluesky and GitHub
-have no feed to follow, so they are searched for each plain keyword in
-`settings.keywords` (`re:` patterns cannot be searched for). GitHub searches
+have no feed to follow, so they are searched for each plain keyword of the
+topics that read them (`re:` patterns cannot be searched for). GitHub searches
 issues and discussions across all public repositories, limited to items
 created in the last `settings.github.lookback_days` days. GitHub summaries are
 never filed by repository, because a repository's owner is often a person.
@@ -39,21 +74,22 @@ with an error if none is enabled.
 
 Adding a source: write a client in `src/models/sources/` that returns pages
 of items newest first, and add it to `SourceClient` and `Feed` in
-`src/models/sources/mod.rs`. Filtering, summarising, privacy scrubbing and
+`src/models/sources/mod.rs`, and to `SOURCES` in `src/models/topics.rs`. Filtering, summarising, privacy scrubbing and
 saving are shared and do not change.
 
 How it works:
 
 1. Every 20 minutes (configurable), a job reads the newest posts and comments
    from every enabled source.
-2. A keyword pre-filter drops everything unlikely to be relevant.
-3. Each item that matches is summarised by Claude (`claude-haiku-5-5`): a
-   category (`too_complex`, `no_tool` or `not_relevant`), the PM tool it is
-   about, pain points, a market segment, a team size band, a 1-10 relevance
-   score and a short summary.
+2. Each topic's keywords drop everything unlikely to be relevant to it.
+3. Each match is summarised by Claude (`claude-haiku-5-5`) for that topic:
+   one of the topic's categories (or `other`, or `not_relevant`), a theme,
+   the product it is about, pain points, a market segment, a team size band,
+   a 1-10 relevance score and a short summary.
 4. For items that are not `not_relevant`, only that anonymous summary is saved.
-5. Every item the job looks at is recorded by a keyed hash of its id, so no
-   item is processed twice.
+5. Every item a topic looks at is recorded by a keyed hash of its id, so no
+   item is processed twice for the same topic.
+6. Topics whose Other pile has grown get new categories (see above).
 
 ## Privacy: no user-identifiable data
 
@@ -62,13 +98,15 @@ never a person, and there are no contact, follow-up or outreach fields
 (no status, notes or reply suggestions). Anything to do with sales leads
 belongs in a separate database.
 
-The database has three tables:
+The database has five tables:
 
 | Table | Columns |
 |---|---|
-| `summaries` | `id`, `source`, `community`, `kind` (post/comment), `posted_at` (hour), `category`, `current_tool`, `pain_points`, `segment`, `team_size` (band), `relevance`, `summary`, `created_at`, `updated_at` |
-| `seen_items` | `id`, `item_hash`, `outcome`, `created_at`, `updated_at` |
-| `prompts` | `id`, `key`, `body`, `created_at`, `updated_at`: edited prompt text only, no content |
+| `topics` | `id`, `name`, `enabled`, `sources`, `subreddits`, `keywords`, `created_at`, `updated_at`: research settings only |
+| `topic_categories` | `id`, `topic_id`, `key`, `name`, `definition`, `origin` (initial/auto/person), `active`, `created_at`, `updated_at` |
+| `summaries` | `id`, `topic_id`, `source`, `community`, `kind` (post/comment), `posted_at` (hour), `category`, `theme`, `current_tool`, `pain_points`, `segment`, `team_size` (band), `relevance`, `summary`, `created_at`, `updated_at` |
+| `seen_items` | `id`, `topic_id`, `item_hash`, `outcome`, `created_at`, `updated_at` |
+| `prompts` | `id`, `topic_id`, `key`, `body`, `created_at`, `updated_at`: edited prompt text only, no content |
 
 There is no column linking `summaries` and `seen_items`.
 
@@ -166,17 +204,18 @@ In development every variable is optional, so the server boots without them;
 the fetch job reports which credentials are missing. In production
 (`LOCO_ENV=production`) the server refuses to start if a required one is unset.
 
-The prompts sent to Claude (the instructions, the message sent with each item,
-and the description of each output field) are edited on the **Prompts** tab.
-The built-in text is the default; a saved edit is stored in `prompts` and used
-from the next fetch on, and **Reset to default** removes it. The privacy rules
+Each topic's prompts (the instructions, the message sent with each item, and
+the description of each output field) are edited on the **Prompts** tab.
+The built-in text is the default and works for any topic; a saved edit is
+stored in `prompts` for that topic and used from the next fetch on, and
+**Reset to default** removes it. The privacy rules
 are part of the editable instructions; whatever they say, saved text is still
 scrubbed for emails, links, handles and phone numbers.
 
-Sources (subreddits, Hacker News on or off, pages to read per run), keywords
-and other non-secret settings live under `settings:` in `config/development.yaml`
-and `config/production.yaml`. Keywords are plain phrases (case-insensitive,
-whole words) or regular expressions prefixed with `re:`.
+Keywords and subreddits are set per topic on the **Topics** tab. Which
+sources are switched on, pages to read per run and other non-secret settings
+live under `settings:` in `config/development.yaml` and
+`config/production.yaml`.
 
 ---
 
@@ -512,8 +551,9 @@ Lists summaries, newest first (by post time).
 
 | Query param | Type | Meaning |
 |---|---|---|
+| `topic_id` | integer | Only this topic |
 | `min_relevance` | integer 1-10 | Relevance at least this |
-| `category` | `too_complex` \| `no_tool` | Only this category |
+| `category` | string | Only this category key of the topic, or `other` |
 | `source` | string | Only this source, e.g. `reddit` |
 | `community` | string | Exact community name, e.g. the subreddit `agency` |
 | `since` | ISO date or RFC 3339 timestamp | Posted at or after this, e.g. `2026-11-01` or `2026-11-01T09:00:00Z` |
@@ -532,12 +572,14 @@ curl -H "Authorization: Bearer $APP_API_KEY" \
   "items": [
     {
       "id": 42,
+      "topic_id": 1,
       "source": "reddit",
       "community": "agency",
       "kind": "post",
       "posted_at": "2026-11-26T14:00:00+00:00",
       "created_at": "2026-11-26T14:20:02+00:00",
       "category": "too_complex",
+      "theme": "too many views for a small team",
       "current_tool": "ClickUp",
       "pain_points": ["too many views and settings", "team won't adopt it"],
       "segment": "agency",
@@ -581,7 +623,9 @@ src/models/sources/hackernews.rs Hacker News API client
 src/models/sources/bluesky.rs Bluesky search client
 src/models/sources/github.rs GitHub issue and discussion search client
 src/models/classifier.rs     Claude classification with structured JSON output
-src/models/prompts.rs        default prompt text and saved edits
+src/models/prompts.rs        default prompt text and saved edits, per topic
+src/models/topics.rs         topics: keywords, sources, subreddits
+src/models/topic_categories.rs categories, and adding them from themes
 src/models/keywords.rs       keyword pre-filter
 src/models/summaries.rs      summaries: filters, finders, trends
 src/models/seen_items.rs     dedupe: a keyed hash of every item ever looked at
@@ -590,6 +634,7 @@ src/models/settings.rs       typed `settings:` config
 src/controllers/complaints.rs public API
 src/controllers/summaries.rs internal API for the web pages, trends, "Fetch now"
 src/controllers/prompts.rs   internal API for the Prompts tab
+src/controllers/topics.rs    internal API for the Topics tab
 src/controllers/session.rs   sign-in
 src/tasks/fetch_summaries.rs `cargo loco task fetch_summaries`
 src/workers/fetch_summaries.rs background job for the "Fetch now" button

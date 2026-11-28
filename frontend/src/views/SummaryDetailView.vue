@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { api } from '../api.js'
 import {
-  CATEGORY_LABELS,
+  categoryLabel,
   SEGMENT_LABELS,
   TEAM_SIZE_LABELS,
   communityLabel,
@@ -16,11 +16,14 @@ const props = defineProps({ id: { type: String, required: true } })
 
 // A summary of content, read-only. Nothing here identifies a person.
 const item = ref(null)
+const topic = ref(null)
 const error = ref('')
 
 onMounted(async () => {
   try {
     item.value = await api.getSummary(props.id)
+    const { topics } = await api.topics()
+    topic.value = topics.find((t) => t.id === item.value.topic_id) || null
   } catch (e) {
     error.value = e.message
   }
@@ -55,8 +58,12 @@ onMounted(async () => {
         <span class="score score-lg" :class="scoreClass(item.relevance)">{{ item.relevance }}/10</span>
       </div>
       <dl class="facts">
+        <dt>Topic</dt>
+        <dd>{{ topic ? topic.name : '—' }}</dd>
         <dt>Category</dt>
-        <dd>{{ CATEGORY_LABELS[item.category] || item.category }}</dd>
+        <dd>{{ categoryLabel(topic, item.category) }}</dd>
+        <dt>Theme</dt>
+        <dd>{{ item.theme || '—' }}</dd>
         <dt>Tool</dt>
         <dd>{{ item.current_tool || '—' }}</dd>
         <dt>Segment</dt>

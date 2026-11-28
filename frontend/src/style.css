@@ -94,8 +94,6 @@ table.data { width: 100%; border-collapse: collapse; }
 
 .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--border); }
 .pill-muted { font-size: 11px; margin-right: 4px; }
-.cat-too_complex { background: #fde7d2; color: #8a4b07; }
-.cat-no_tool { background: #dbeafe; color: #1e40af; }
 
 .score { font-weight: 700; display: inline-block; min-width: 24px; text-align: center; }
 .score-high { color: var(--green); }
@@ -124,3 +122,6 @@ table.data { width: 100%; border-collapse: collapse; }
 .prompt-help { margin: 2px 0 8px; }
 .prompt textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .prompt-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+
+.topic-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.topic-picker { display: flex; align-items: center; gap: 8px; font-weight: 600; }

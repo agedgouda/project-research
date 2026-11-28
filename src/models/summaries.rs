@@ -1,41 +1,31 @@
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use loco_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
 pub use super::_entities::summaries::{self, ActiveModel, Column, Entity, Model};
 use super::{
-    classifier::{Category, Classification},
+    classifier::Classification,
     privacy::coarse_time,
     sources::SourceItem,
+    topic_categories::{self, OTHER},
 };
 pub type Summaries = Entity;
-
-/// Summary categories that are stored. `not_relevant` items are never saved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SummaryCategory {
-    TooComplex,
-    NoTool,
-}
-
-impl SummaryCategory {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::TooComplex => "too_complex",
-            Self::NoTool => "no_tool",
-        }
-    }
-}
 
 /// Filters shared by the web list and the public API. Every field is
 /// optional; absent means "don't filter on this".
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SummaryFilter {
+    /// Only this topic.
+    #[serde(default, deserialize_with = "empty_as_none")]
+    pub topic_id: Option<i64>,
     /// Relevance at least this (1-10).
     #[serde(default, deserialize_with = "empty_as_none")]
     pub min_relevance: Option<i64>,
-    pub category: Option<SummaryCategory>,
+    /// A category key of the topic, or `other`.
+    #[serde(default, deserialize_with = "empty_as_none")]
+    pub category: Option<String>,
     /// The site, e.g. `reddit`.
     #[serde(default, deserialize_with = "empty_as_none")]
     pub source: Option<String>,
@@ -98,7 +88,10 @@ impl SummaryFilter {
         if let Some(min) = self.min_relevance {
             cond = cond.add(Column::Relevance.gte(min));
         }
-        if let Some(category) = self.category {
+        if let Some(topic_id) = self.topic_id {
+            cond = cond.add(Column::TopicId.eq(topic_id));
+        }
+        if let Some(category) = &self.category {
             cond = cond.add(Column::Category.eq(category.as_str()));
         }
         if let Some(source) = &self.source {
@@ -214,7 +207,7 @@ impl Model {
         Ok(rows)
     }
 
-    /// Saves the anonymous summary of an item.
+    /// Saves the anonymous summary of an item for a topic.
     ///
     /// Nothing that identifies the poster or the item is stored: no
     /// username, link, id, title or text. `posted_at` is the posting time
@@ -225,19 +218,16 @@ impl Model {
     /// never stored), or on database errors.
     pub async fn create_from(
         db: &DatabaseConnection,
+        topic_id: i64,
         item: &SourceItem,
         c: &Classification,
     ) -> ModelResult<Self> {
-        let category = match c.category {
-            Category::TooComplex => SummaryCategory::TooComplex,
-            Category::NoTool => SummaryCategory::NoTool,
-            Category::NotRelevant => {
-                return Err(ModelError::Message(
-                    "not_relevant items are not stored".to_string(),
-                ))
-            }
-        };
-        let c = c.clone().normalized();
+        if !c.is_relevant() {
+            return Err(ModelError::Message(
+                "not_relevant items are not stored".to_string(),
+            ));
+        }
+        let c = c.clone().scrubbed();
         let pain_points =
             serde_json::to_value(&c.pain_points).map_err(|e| ModelError::Message(e.to_string()))?;
         let summary = ActiveModel {
@@ -245,13 +235,15 @@ impl Model {
             community: ActiveValue::Set(item.community.clone()),
             kind: ActiveValue::Set(item.kind.as_str().to_string()),
             posted_at: ActiveValue::Set(coarse_time(item.posted_at).into()),
-            category: ActiveValue::Set(category.as_str().to_string()),
-            current_tool: ActiveValue::Set(c.current_tool),
+            topic_id: ActiveValue::Set(topic_id),
+            category: ActiveValue::Set(c.category.clone()),
+            theme: ActiveValue::Set(c.theme.clone()),
+            current_tool: ActiveValue::Set(c.current_tool.clone()),
             pain_points: ActiveValue::Set(pain_points),
             segment: ActiveValue::Set(c.segment.as_str().to_string()),
             team_size: ActiveValue::Set(c.team_size.as_str().to_string()),
             relevance: ActiveValue::Set(c.relevance),
-            summary: ActiveValue::Set(c.summary),
+            summary: ActiveValue::Set(c.summary.clone()),
             ..Default::default()
         }
         .insert(db)
@@ -271,8 +263,9 @@ impl Model {
 pub struct WeekCount {
     /// The Monday (UTC) the week starts on.
     pub week_start: NaiveDate,
-    pub too_complex: u64,
-    pub no_tool: u64,
+    /// Summaries per category key.
+    pub counts: BTreeMap<String, u64>,
+    pub total: u64,
     /// Average relevance that week; `None` for a week with no summaries.
     pub avg_relevance: Option<f64>,
 }
@@ -289,8 +282,10 @@ pub struct Trends {
     pub since: NaiveDate,
     pub until: NaiveDate,
     pub total: u64,
-    pub too_complex: u64,
-    pub no_tool: u64,
+    /// The topic's categories in a stable order (oldest first, then
+    /// `other`), with their counts in the range. Dropped categories are
+    /// listed only when they have summaries in the range.
+    pub categories: Vec<TrendCategory>,
     pub avg_relevance: Option<f64>,
     /// Every week in the range, oldest first, including empty weeks.
     pub weeks: Vec<WeekCount>,
@@ -298,6 +293,14 @@ pub struct Trends {
     pub tools: Vec<NamedCount>,
     /// The communities with the most summaries, most first.
     pub communities: Vec<CommunityCount>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TrendCategory {
+    pub key: String,
+    pub name: String,
+    pub active: bool,
+    pub count: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -365,13 +368,14 @@ fn top_communities<'a>(pairs: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<C
 }
 
 impl Model {
-    /// Summarises the summaries posted in the `weeks` weeks ending with the week
-    /// that contains `until` (1 to 52 weeks).
+    /// Summarises a topic's summaries posted in the `weeks` weeks ending
+    /// with the week that contains `until` (1 to 52 weeks).
     ///
     /// # Errors
     /// On database errors.
     pub async fn trends(
         db: &DatabaseConnection,
+        topic_id: i64,
         weeks: u32,
         until: NaiveDate,
     ) -> ModelResult<Trends> {
@@ -398,6 +402,7 @@ impl Model {
             .column(Column::Source)
             .column(Column::Community)
             .column(Column::Relevance)
+            .filter(Column::TopicId.eq(topic_id))
             .filter(Column::PostedAt.gte(start))
             .filter(Column::PostedAt.lt(end))
             .into_tuple()
@@ -409,27 +414,24 @@ impl Model {
                 (
                     WeekCount {
                         week_start: first + chrono::Duration::weeks(i64::from(i)),
-                        too_complex: 0,
-                        no_tool: 0,
+                        counts: BTreeMap::new(),
+                        total: 0,
                         avg_relevance: None,
                     },
                     0,
                 )
             })
             .collect();
-        let (mut too_complex, mut no_tool, mut relevance_sum) = (0_u64, 0_u64, 0_i64);
+        let mut totals: BTreeMap<String, u64> = BTreeMap::new();
+        let mut relevance_sum = 0_i64;
         for (posted_at, category, _, _, _, relevance) in &rows {
             let week = monday_of(posted_at.with_timezone(&Utc).date_naive());
             let Some((bucket, sum)) = buckets.iter_mut().find(|(b, _)| b.week_start == week) else {
                 continue;
             };
-            if category == SummaryCategory::TooComplex.as_str() {
-                bucket.too_complex += 1;
-                too_complex += 1;
-            } else {
-                bucket.no_tool += 1;
-                no_tool += 1;
-            }
+            *bucket.counts.entry(category.clone()).or_default() += 1;
+            bucket.total += 1;
+            *totals.entry(category.clone()).or_default() += 1;
             *sum += relevance;
             relevance_sum += relevance;
         }
@@ -437,17 +439,34 @@ impl Model {
         let weeks = buckets
             .into_iter()
             .map(|(mut b, sum)| {
-                b.avg_relevance = average(sum, b.too_complex + b.no_tool);
+                b.avg_relevance = average(sum, b.total);
                 b
             })
             .collect();
-        let total = too_complex + no_tool;
+        let total = totals.values().sum();
+
+        let mut categories: Vec<TrendCategory> = topic_categories::Model::all_for(db, topic_id)
+            .await?
+            .into_iter()
+            .map(|c| TrendCategory {
+                count: totals.get(&c.key).copied().unwrap_or(0),
+                key: c.key,
+                name: c.name,
+                active: c.active,
+            })
+            .filter(|c| c.active || c.count > 0)
+            .collect();
+        categories.push(TrendCategory {
+            key: OTHER.to_string(),
+            name: "Other".to_string(),
+            active: true,
+            count: totals.get(OTHER).copied().unwrap_or(0),
+        });
         Ok(Trends {
             since: first,
             until,
             total,
-            too_complex,
-            no_tool,
+            categories,
             avg_relevance: average(relevance_sum, total),
             weeks,
             tools: top_counts(rows.iter().filter_map(|r| r.2.as_deref())),

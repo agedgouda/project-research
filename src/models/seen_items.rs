@@ -57,9 +57,10 @@ impl ActiveModelBehavior for ActiveModel {
     }
 }
 
-fn new_row(item_hash: &str, outcome: Outcome) -> ActiveModel {
+fn new_row(topic_id: i64, item_hash: &str, outcome: Outcome) -> ActiveModel {
     let now: DateTimeWithTimeZone = chrono::Utc::now().into();
     ActiveModel {
+        topic_id: ActiveValue::Set(topic_id),
         item_hash: ActiveValue::Set(item_hash.to_string()),
         outcome: ActiveValue::Set(outcome.as_str().to_string()),
         created_at: ActiveValue::Set(now),
@@ -69,15 +70,21 @@ fn new_row(item_hash: &str, outcome: Outcome) -> ActiveModel {
 }
 
 impl Model {
-    /// Which of `ids` have been seen before.
+    /// Which of `ids` `topic_id` has seen before. Each topic keeps its own
+    /// record, so one item can count once for every topic it fits.
     ///
     /// # Errors
     /// On database errors.
-    pub async fn existing(db: &DatabaseConnection, ids: &[String]) -> ModelResult<HashSet<String>> {
+    pub async fn existing(
+        db: &DatabaseConnection,
+        topic_id: i64,
+        ids: &[String],
+    ) -> ModelResult<HashSet<String>> {
         if ids.is_empty() {
             return Ok(HashSet::new());
         }
         let rows = Entity::find()
+            .filter(Column::TopicId.eq(topic_id))
             .filter(
                 model::query::condition()
                     .is_in(Column::ItemHash, ids.iter().cloned())
@@ -94,14 +101,15 @@ impl Model {
     /// On database errors.
     pub async fn mark_all(
         db: &DatabaseConnection,
+        topic_id: i64,
         ids: &[String],
         outcome: Outcome,
     ) -> ModelResult<()> {
         if ids.is_empty() {
             return Ok(());
         }
-        Entity::insert_many(ids.iter().map(|id| new_row(id, outcome)))
-            .on_conflict_do_nothing_on([Column::ItemHash])
+        Entity::insert_many(ids.iter().map(|id| new_row(topic_id, id, outcome)))
+            .on_conflict_do_nothing_on([Column::TopicId, Column::ItemHash])
             .exec(db)
             .await?;
         Ok(())
@@ -112,9 +120,13 @@ impl Model {
     ///
     /// # Errors
     /// On database errors.
-    pub async fn claim(db: &DatabaseConnection, item_hash: &str) -> ModelResult<bool> {
-        let res = Entity::insert(new_row(item_hash, Outcome::Classifying))
-            .on_conflict_do_nothing_on([Column::ItemHash])
+    pub async fn claim(
+        db: &DatabaseConnection,
+        topic_id: i64,
+        item_hash: &str,
+    ) -> ModelResult<bool> {
+        let res = Entity::insert(new_row(topic_id, item_hash, Outcome::Classifying))
+            .on_conflict_do_nothing_on([Column::TopicId, Column::ItemHash])
             .exec(db)
             .await?;
         Ok(matches!(res, TryInsertResult::Inserted(_)))
@@ -126,6 +138,7 @@ impl Model {
     /// On database errors.
     pub async fn finish(
         db: &DatabaseConnection,
+        topic_id: i64,
         item_hash: &str,
         outcome: Outcome,
     ) -> ModelResult<()> {
@@ -138,6 +151,7 @@ impl Model {
                 Column::UpdatedAt,
                 sea_orm::sea_query::Expr::value(DateTimeWithTimeZone::from(chrono::Utc::now())),
             )
+            .filter(Column::TopicId.eq(topic_id))
             .filter(Column::ItemHash.eq(item_hash))
             .exec(db)
             .await?;
@@ -148,8 +162,13 @@ impl Model {
     ///
     /// # Errors
     /// On database errors.
-    pub async fn release(db: &DatabaseConnection, item_hash: &str) -> ModelResult<()> {
+    pub async fn release(
+        db: &DatabaseConnection,
+        topic_id: i64,
+        item_hash: &str,
+    ) -> ModelResult<()> {
         Entity::delete_many()
+            .filter(Column::TopicId.eq(topic_id))
             .filter(Column::ItemHash.eq(item_hash))
             .filter(Column::Outcome.eq(Outcome::Classifying.as_str()))
             .exec(db)

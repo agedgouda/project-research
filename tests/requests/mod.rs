@@ -4,3 +4,5 @@ pub mod summaries;
 mod support;
 
 pub mod prompts;
+
+pub mod topics;

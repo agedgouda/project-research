@@ -16,6 +16,8 @@ type Timestamp = chrono::DateTime<chrono::FixedOffset>;
 pub struct SummaryItem {
     #[ts(type = "number")]
     pub id: i64,
+    #[ts(type = "number")]
+    pub topic_id: i64,
     /// The site, e.g. `reddit`.
     pub source: String,
     /// The community within the source, e.g. the subreddit for Reddit.
@@ -36,6 +38,7 @@ impl From<summaries::Model> for SummaryItem {
     fn from(m: summaries::Model) -> Self {
         Self {
             id: m.id,
+            topic_id: m.topic_id,
             source: m.source,
             community: m.community,
             kind: m.kind,
@@ -54,6 +57,8 @@ impl From<summaries::Model> for SummaryItem {
 pub struct SummaryDetail {
     #[ts(type = "number")]
     pub id: i64,
+    #[ts(type = "number")]
+    pub topic_id: i64,
     /// The site, e.g. `reddit`.
     pub source: String,
     /// The community within the source, e.g. the subreddit for Reddit.
@@ -65,6 +70,8 @@ pub struct SummaryDetail {
     /// When this app saved the summary.
     pub created_at: Timestamp,
     pub category: String,
+    /// A short, general phrase for the main problem or need.
+    pub theme: String,
     pub current_tool: Option<String>,
     pub pain_points: Vec<String>,
     pub segment: String,
@@ -80,12 +87,14 @@ impl From<summaries::Model> for SummaryDetail {
         let pain_points = m.pain_points();
         Self {
             id: m.id,
+            topic_id: m.topic_id,
             source: m.source,
             community: m.community,
             kind: m.kind,
             posted_at: m.posted_at,
             created_at: m.created_at,
             category: m.category,
+            theme: m.theme,
             current_tool: m.current_tool,
             pain_points,
             segment: m.segment,

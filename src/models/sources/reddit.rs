@@ -15,7 +15,7 @@ use reqwest::{header, StatusCode};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{Feed, ItemKind, Page, SourceItem};
+use super::{ItemKind, Page, SourceItem};
 use crate::models::settings::RedditSettings;
 
 pub const SOURCE: &str = "reddit";
@@ -63,21 +63,6 @@ impl RedditClient {
             remaining: None,
             reset_in: None,
         })
-    }
-
-    /// One feed per subreddit for posts, and one for comments.
-    #[must_use]
-    pub fn feeds(&self) -> Vec<Feed> {
-        self.settings
-            .subreddits
-            .iter()
-            .flat_map(|sub| {
-                [ItemKind::Post, ItemKind::Comment].map(|kind| Feed::Reddit {
-                    subreddit: sub.clone(),
-                    kind,
-                })
-            })
-            .collect()
     }
 
     #[must_use]

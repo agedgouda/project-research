@@ -15,6 +15,7 @@ pub struct Model {
     pub kind: String,
     pub posted_at: DateTimeWithTimeZone,
     pub category: String,
+    pub theme: String,
     pub current_tool: Option<String>,
     pub pain_points: Json,
     pub segment: String,
@@ -22,7 +23,23 @@ pub struct Model {
     pub relevance: i64,
     #[sea_orm(column_type = "Text")]
     pub summary: String,
+    pub topic_id: i64,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
-pub enum Relation {}
+pub enum Relation {
+    #[sea_orm(
+        belongs_to = "super::topics::Entity",
+        from = "Column::TopicId",
+        to = "super::topics::Column::Id",
+        on_update = "Cascade",
+        on_delete = "Cascade"
+    )]
+    Topics,
+}
+
+impl Related<super::topics::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Topics.def()
+    }
+}

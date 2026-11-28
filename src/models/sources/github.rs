@@ -46,14 +46,13 @@ const DISCUSSION_QUERY: &str = "query($q: String!, $after: String) {
 pub struct GitHubClient {
     http: reqwest::Client,
     settings: GitHubSettings,
-    terms: Vec<String>,
     last_request: Option<Instant>,
 }
 
 impl GitHubClient {
     /// # Errors
     /// When the token is not set or the HTTP client cannot be built.
-    pub fn new(settings: &GitHubSettings, terms: Vec<String>) -> Result<Self> {
+    pub fn new(settings: &GitHubSettings) -> Result<Self> {
         if !settings.is_configured() {
             return Err(Error::Message(
                 "GitHub is not configured: set GITHUB_TOKEN".to_string(),
@@ -67,14 +66,8 @@ impl GitHubClient {
         Ok(Self {
             http,
             settings: settings.clone(),
-            terms,
             last_request: None,
         })
-    }
-
-    #[must_use]
-    pub fn terms(&self) -> &[String] {
-        &self.terms
     }
 
     #[must_use]

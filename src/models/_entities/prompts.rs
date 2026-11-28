@@ -10,11 +10,28 @@ pub struct Model {
     pub updated_at: DateTimeWithTimeZone,
     #[sea_orm(primary_key)]
     pub id: i64,
-    #[sea_orm(unique)]
+    #[sea_orm(unique_key = "idx_prompts_topic_key")]
     pub key: String,
     #[sea_orm(column_type = "Text")]
     pub body: String,
+    #[sea_orm(unique_key = "idx_prompts_topic_key")]
+    pub topic_id: i64,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
-pub enum Relation {}
+pub enum Relation {
+    #[sea_orm(
+        belongs_to = "super::topics::Entity",
+        from = "Column::TopicId",
+        to = "super::topics::Column::Id",
+        on_update = "Cascade",
+        on_delete = "Cascade"
+    )]
+    Topics,
+}
+
+impl Related<super::topics::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Topics.def()
+    }
+}

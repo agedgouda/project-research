@@ -52,7 +52,19 @@ export const api = {
   meta: () => request('GET', '/internal/meta'),
   trends: (params) => request('GET', `/internal/trends${query(params)}`),
   runFetch: () => request('POST', '/internal/fetch'),
-  prompts: () => request('GET', '/internal/prompts'),
-  savePrompt: (key, body) => request('PUT', `/internal/prompts/${encodeURIComponent(key)}`, { body }),
-  resetPrompt: (key) => request('DELETE', `/internal/prompts/${encodeURIComponent(key)}`),
+  prompts: (topicId) => request('GET', `/internal/topics/${topicId}/prompts`),
+  savePrompt: (topicId, key, body) =>
+    request('PUT', `/internal/topics/${topicId}/prompts/${encodeURIComponent(key)}`, { body }),
+  resetPrompt: (topicId, key) =>
+    request('DELETE', `/internal/topics/${topicId}/prompts/${encodeURIComponent(key)}`),
+  topics: () => request('GET', '/internal/topics'),
+  createTopic: (topic) => request('POST', '/internal/topics', topic),
+  updateTopic: (id, topic) => request('PUT', `/internal/topics/${id}`, topic),
+  addCategory: (id, category) => request('POST', `/internal/topics/${id}/categories`, category),
+  editCategory: (id, key, category) =>
+    request('PUT', `/internal/topics/${id}/categories/${encodeURIComponent(key)}`, category),
+  dropCategory: (id, key) =>
+    request('DELETE', `/internal/topics/${id}/categories/${encodeURIComponent(key)}`),
+  mergeCategory: (id, key, into) =>
+    request('POST', `/internal/topics/${id}/categories/${encodeURIComponent(key)}/merge`, { into }),
 }

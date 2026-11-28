@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
 import {
-  CATEGORY_LABELS,
+  categoryLabel,
   communityLabel,
   formatDate,
   scoreClass,
@@ -12,6 +12,7 @@ import {
   timeAgo,
 } from '../format.js'
 
+const props = defineProps({ topic: { type: Object, required: true } })
 const route = useRoute()
 const router = useRouter()
 
@@ -49,7 +50,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    result.value = await api.listSummaries({ ...filters, page_size: 50 })
+    result.value = await api.listSummaries({ ...filters, topic_id: props.topic.id, page_size: 50 })
   } catch (e) {
     error.value = e.message
   } finally {
@@ -153,8 +154,10 @@ onMounted(async () => {
         Category
         <select v-model="filters.category" @change="applyFilters()">
           <option value="">All</option>
-          <option value="too_complex">Too complex</option>
-          <option value="no_tool">No tool yet</option>
+          <option v-for="c in topic.categories" :key="c.key" :value="c.key">
+            {{ c.name }}{{ c.active ? '' : ' (dropped)' }}
+          </option>
+          <option value="other">Other</option>
         </select>
       </label>
       <label>
@@ -207,7 +210,7 @@ onMounted(async () => {
           </td>
           <td class="col-tool">{{ item.current_tool || '—' }}</td>
           <td class="col-cat">
-            <span class="pill" :class="`cat-${item.category}`">{{ CATEGORY_LABELS[item.category] || item.category }}</span>
+            <span class="pill">{{ categoryLabel(topic, item.category) }}</span>
           </td>
           <td class="col-score"><span class="score" :class="scoreClass(item.relevance)">{{ item.relevance }}</span></td>
         </tr>

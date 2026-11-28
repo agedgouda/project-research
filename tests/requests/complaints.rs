@@ -2,7 +2,7 @@
 //! generated at runtime for each test.
 
 use loco_rs::testing::prelude::*;
-use project_research::{app::App, models::classifier::Category};
+use project_research::app::App;
 use serde_json::Value;
 use serial_test::serial;
 
@@ -64,7 +64,7 @@ async fn lists_and_filters_complaints() {
             SummarySpec {
                 label: "alpha",
                 community: "agency",
-                category: Category::TooComplex,
+                category: "too_complex",
                 relevance: 9,
                 day: 20,
             },
@@ -75,7 +75,7 @@ async fn lists_and_filters_complaints() {
             SummarySpec {
                 label: "bravo",
                 community: "freelance",
-                category: Category::NoTool,
+                category: "no_tool",
                 relevance: 4,
                 day: 21,
             },
@@ -86,7 +86,7 @@ async fn lists_and_filters_complaints() {
             SummarySpec {
                 label: "charlie",
                 community: "agency",
-                category: Category::NoTool,
+                category: "no_tool",
                 relevance: 7,
                 day: 22,
             },
@@ -157,7 +157,7 @@ async fn shows_one_complaint_without_identifying_data() {
             SummarySpec {
                 label: "delta",
                 community: "agency",
-                category: Category::TooComplex,
+                category: "too_complex",
                 relevance: 8,
                 day: 23,
             },

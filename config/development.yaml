@@ -77,25 +77,13 @@ settings:
     password: '<%= get_env(name="REDDIT_PASSWORD", default="") %>'
     user_agent: '<%= get_env(name="REDDIT_USER_AGENT", default="server:project-research:v0.1.0 (read-only content research)") %>'
     # Read only when REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET are set.
+    # Which subreddits to read is set per topic.
     max_pages: 3
-    subreddits:
-      - projectmanagement
-      - agency
-      - smallbusiness
-      - freelance
-      - consulting
-      - Entrepreneur
-      - marketing
-      - asana
-      - mondaydotcom
-      - clickup
-      - trello
-      - notion
   # Hacker News: official API, no credentials needed.
   hackernews:
     enabled: true
     max_pages: 5
-  # Bluesky: searched by the plain keywords below. Public API; signs in
+  # Bluesky: searched by each topic's plain keywords. Public API; signs in
   # with an app password when BLUESKY_HANDLE and BLUESKY_APP_PASSWORD are set.
   bluesky:
     enabled: true
@@ -103,7 +91,7 @@ settings:
     app_password: '<%= get_env(name="BLUESKY_APP_PASSWORD", default="") %>'
     lang: en
     max_pages: 2
-  # GitHub issues and discussions, searched by the plain keywords below
+  # GitHub issues and discussions, searched by each topic's plain keywords
   # across all public repositories. Read only when GITHUB_TOKEN is set.
   github:
     token: '<%= get_env(name="GITHUB_TOKEN", default="") %>'
@@ -124,31 +112,3 @@ settings:
     api_key: '<%= get_env(name="APP_API_KEY", default="") %>'
   # Plain phrases match case-insensitively on word boundaries. Entries that
   # start with `re:` are case-insensitive regular expressions.
-  keywords:
-    - too complicated
-    - too complex
-    - overcomplicated
-    - over complicated
-    - overwhelming
-    - overkill
-    - too many features
-    - steep learning curve
-    - learning curve
-    - looking for a simple
-    - looking for something simple
-    - simple project management
-    - simpler alternative
-    - need a project management tool
-    - need a pm tool
-    - recommend a project management
-    - project management software recommendation
-    - managing everything in spreadsheets
-    - managing projects in spreadsheets
-    - using spreadsheets to manage
-    - what do you use to manage projects
-    - how do you manage projects
-    - how do you keep track of projects
-    - 're:switch(ing|ed)? (away )?from (asana|monday|clickup|jira|trello|notion|wrike|basecamp)'
-    - 're:(asana|monday|clickup|jira|notion|wrike) (is|feels|seems) (too )?(complicated|complex|bloated|overwhelming|clunky)'
-    - 're:(alternative|replacement)s? (to|for) (asana|monday|clickup|jira|trello|notion|wrike)'
-    - 're:(don''t|do not|dont) (have|use) (a|any) (project management|pm) (tool|system|software)'

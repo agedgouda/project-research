@@ -5,6 +5,7 @@ import { formatDateTime } from '../format.js'
 
 // The text sent to Claude for each item. Saved edits are used from the next
 // fetch on; "Reset to default" goes back to the built-in text.
+const props = defineProps({ topic: { type: Object, required: true } })
 const prompts = ref([])
 const drafts = ref({})
 const busy = ref({})
@@ -18,7 +19,7 @@ function apply(list) {
 
 onMounted(async () => {
   try {
-    apply(await api.prompts())
+    apply(await api.prompts(props.topic.id))
   } catch (e) {
     error.value = e.message
   }
@@ -44,14 +45,14 @@ async function run(p, action, done) {
   }
 }
 
-const save = (p) => run(p, () => api.savePrompt(p.key, drafts.value[p.key]), 'Saved')
-const reset = (p) => run(p, () => api.resetPrompt(p.key), 'Reset to default')
+const save = (p) => run(p, () => api.savePrompt(props.topic.id, p.key, drafts.value[p.key]), 'Saved')
+const reset = (p) => run(p, () => api.resetPrompt(props.topic.id, p.key), 'Reset to default')
 </script>
 
 <template>
   <p class="muted small">
-    These are the prompts sent to Claude for each item. A saved change is used from the next fetch
-    on; summaries already saved are not changed.
+    The prompts sent to Claude for each item of <strong>{{ topic.name }}</strong>. {topic} becomes the topic's
+    name. A saved change is used from the next fetch on; summaries already saved are not changed.
   </p>
   <p v-if="error" class="error">{{ error }}</p>
 

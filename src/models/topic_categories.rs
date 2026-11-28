@@ -1,0 +1,414 @@
+//! Each topic's categories. They start from the data: the app proposes new
+//! ones from the free-form themes of summaries that fit no category, and
+//! adds them on its own. People can rename, redefine, add, drop or merge
+//! them; the app never changes or removes a category itself.
+//!
+//! Changes apply going forward, except a merge, which also moves the
+//! merged category's existing summaries (a database update, no Claude call).
+
+use loco_rs::prelude::*;
+use serde::{Deserialize, Serialize};
+
+pub use super::_entities::topic_categories::{ActiveModel, Column, Entity, Model};
+use super::{
+    _entities::{summaries, topics},
+    classifier::{self, CategoryChoice, Claude},
+};
+pub type TopicCategories = Entity;
+
+/// What a summary gets when no category fits.
+pub const OTHER: &str = "other";
+/// What the classifier answers for content outside the topic. Never stored.
+pub const NOT_RELEVANT: &str = "not_relevant";
+
+pub const ORIGIN_INITIAL: &str = "initial";
+pub const ORIGIN_AUTO: &str = "auto";
+pub const ORIGIN_PERSON: &str = "person";
+
+/// Themes of "other" summaries needed before categories are proposed.
+pub const MIN_THEMES: usize = 20;
+/// Share of new summaries (in percent) that must land in "other" before more
+/// categories are proposed for a topic that already has some.
+pub const OTHER_SHARE_PERCENT: u64 = 15;
+/// Most themes sent in one proposal.
+const MAX_THEMES: u64 = 200;
+/// Most categories added at once: a first set, then a few at a time.
+const FIRST_SET: usize = 8;
+const LATER_SET: usize = 3;
+
+const MAX_NAME: usize = 60;
+const MAX_DEFINITION: usize = 500;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CategoryParams {
+    pub name: String,
+    pub definition: String,
+}
+
+impl CategoryParams {
+    fn cleaned(&self) -> std::result::Result<(String, String), String> {
+        let name = self.name.trim().to_string();
+        let definition = self.definition.trim().to_string();
+        if name.is_empty() {
+            return Err("give the category a name".to_string());
+        }
+        if name.chars().count() > MAX_NAME {
+            return Err(format!("the name is longer than {MAX_NAME} characters"));
+        }
+        if definition.is_empty() {
+            return Err("describe what belongs in the category".to_string());
+        }
+        if definition.chars().count() > MAX_DEFINITION {
+            return Err(format!(
+                "the description is longer than {MAX_DEFINITION} characters"
+            ));
+        }
+        Ok((name, definition))
+    }
+}
+
+/// A category as the web pages show it.
+#[derive(Debug, Clone, Serialize)]
+pub struct CategoryView {
+    pub key: String,
+    pub name: String,
+    pub definition: String,
+    pub origin: String,
+    pub active: bool,
+    pub created_at: DateTimeWithTimeZone,
+}
+
+impl From<&Model> for CategoryView {
+    fn from(m: &Model) -> Self {
+        Self {
+            key: m.key.clone(),
+            name: m.name.clone(),
+            definition: m.definition.clone(),
+            origin: m.origin.clone(),
+            active: m.active,
+            created_at: m.created_at,
+        }
+    }
+}
+
+/// A stable key from a name: `Too many settings` → `too_many_settings`.
+#[must_use]
+pub fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('_') && !out.is_empty() {
+            out.push('_');
+        }
+    }
+    let out = out
+        .trim_end_matches('_')
+        .chars()
+        .take(40)
+        .collect::<String>();
+    if out.is_empty() {
+        "category".to_string()
+    } else {
+        out
+    }
+}
+
+#[async_trait::async_trait]
+impl ActiveModelBehavior for ActiveModel {
+    async fn before_save<C>(self, _db: &C, insert: bool) -> std::result::Result<Self, DbErr>
+    where
+        C: ConnectionTrait,
+    {
+        if !insert && self.updated_at.is_unchanged() {
+            let mut this = self;
+            this.updated_at = sea_orm::ActiveValue::Set(chrono::Utc::now().into());
+            Ok(this)
+        } else {
+            Ok(self)
+        }
+    }
+}
+
+impl From<&Model> for CategoryChoice {
+    fn from(m: &Model) -> Self {
+        Self {
+            key: m.key.clone(),
+            name: m.name.clone(),
+            definition: m.definition.clone(),
+        }
+    }
+}
+
+impl Model {
+    /// Every category of a topic, including dropped ones, oldest first. The
+    /// order is stable, so chart colours follow the category.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub async fn all_for(db: &DatabaseConnection, topic_id: i64) -> ModelResult<Vec<Self>> {
+        Ok(Entity::find()
+            .filter(Column::TopicId.eq(topic_id))
+            .order_by_asc(Column::Id)
+            .all(db)
+            .await?)
+    }
+
+    /// The categories new summaries are sorted into.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub async fn active_for(db: &DatabaseConnection, topic_id: i64) -> ModelResult<Vec<Self>> {
+        Ok(Entity::find()
+            .filter(Column::TopicId.eq(topic_id))
+            .filter(Column::Active.eq(true))
+            .order_by_asc(Column::Id)
+            .all(db)
+            .await?)
+    }
+
+    async fn find(db: &DatabaseConnection, topic_id: i64, key: &str) -> ModelResult<Self> {
+        Entity::find()
+            .filter(Column::TopicId.eq(topic_id))
+            .filter(Column::Key.eq(key))
+            .one(db)
+            .await?
+            .ok_or(ModelError::EntityNotFound)
+    }
+
+    async fn free_key(db: &DatabaseConnection, topic_id: i64, name: &str) -> ModelResult<String> {
+        let base = slug(name);
+        let mut key = base.clone();
+        let mut n = 2;
+        loop {
+            let reserved = key == OTHER || key == NOT_RELEVANT;
+            let taken = Entity::find()
+                .filter(Column::TopicId.eq(topic_id))
+                .filter(Column::Key.eq(key.as_str()))
+                .one(db)
+                .await?
+                .is_some();
+            if !reserved && !taken {
+                return Ok(key);
+            }
+            key = format!("{base}_{n}");
+            n += 1;
+        }
+    }
+
+    /// Adds a category.
+    ///
+    /// # Errors
+    /// `ModelError::Message` for invalid input, or on database errors.
+    pub async fn add(
+        db: &DatabaseConnection,
+        topic_id: i64,
+        params: &CategoryParams,
+        origin: &str,
+    ) -> ModelResult<Self> {
+        let (name, definition) = params.cleaned().map_err(ModelError::Message)?;
+        let key = Self::free_key(db, topic_id, &name).await?;
+        Ok(ActiveModel {
+            topic_id: ActiveValue::Set(topic_id),
+            key: ActiveValue::Set(key),
+            name: ActiveValue::Set(name),
+            definition: ActiveValue::Set(definition),
+            origin: ActiveValue::Set(origin.to_string()),
+            active: ActiveValue::Set(true),
+            ..Default::default()
+        }
+        .insert(db)
+        .await?)
+    }
+
+    /// Renames or redefines a category. Its key stays, so its history in the
+    /// trends carries on under the new name.
+    ///
+    /// # Errors
+    /// `ModelError::EntityNotFound` or `ModelError::Message`, or on database
+    /// errors.
+    pub async fn edit(
+        db: &DatabaseConnection,
+        topic_id: i64,
+        key: &str,
+        params: &CategoryParams,
+    ) -> ModelResult<Self> {
+        let (name, definition) = params.cleaned().map_err(ModelError::Message)?;
+        let mut row = Self::find(db, topic_id, key).await?.into_active_model();
+        row.name = ActiveValue::Set(name);
+        row.definition = ActiveValue::Set(definition);
+        row.active = ActiveValue::Set(true);
+        Ok(row.update(db).await?)
+    }
+
+    /// Stops using a category for new summaries. Existing summaries keep it.
+    ///
+    /// # Errors
+    /// `ModelError::EntityNotFound`, or on database errors.
+    pub async fn drop_category(
+        db: &DatabaseConnection,
+        topic_id: i64,
+        key: &str,
+    ) -> ModelResult<()> {
+        let mut row = Self::find(db, topic_id, key).await?.into_active_model();
+        row.active = ActiveValue::Set(false);
+        row.update(db).await?;
+        Ok(())
+    }
+
+    /// Folds `from` into `into`: `from` is dropped and its existing summaries
+    /// move to `into`.
+    ///
+    /// # Errors
+    /// `ModelError::EntityNotFound` or `ModelError::Message`, or on database
+    /// errors.
+    pub async fn merge(
+        db: &DatabaseConnection,
+        topic_id: i64,
+        from: &str,
+        into: &str,
+    ) -> ModelResult<()> {
+        if from == into {
+            return Err(ModelError::Message(
+                "pick a different category to merge into".to_string(),
+            ));
+        }
+        let target = Self::find(db, topic_id, into).await?;
+        if !target.active {
+            return Err(ModelError::Message(
+                "merge into a category that is in use".to_string(),
+            ));
+        }
+        Self::drop_category(db, topic_id, from).await?;
+        summaries::Entity::update_many()
+            .col_expr(
+                summaries::Column::Category,
+                sea_orm::sea_query::Expr::value(into),
+            )
+            .filter(summaries::Column::TopicId.eq(topic_id))
+            .filter(summaries::Column::Category.eq(from))
+            .exec(db)
+            .await?;
+        Ok(())
+    }
+}
+
+/// Whether enough summaries have landed in "other" to propose categories:
+/// at least [`MIN_THEMES`], and, when the topic has categories, at least
+/// [`OTHER_SHARE_PERCENT`] of the summaries saved since the last addition.
+#[must_use]
+pub fn proposal_due(has_categories: bool, others: usize, saved_since: u64) -> bool {
+    others >= MIN_THEMES
+        && (!has_categories || (others as u64) * 100 >= saved_since * OTHER_SHARE_PERCENT)
+}
+
+impl Model {
+    /// Proposes categories from the themes of a topic's "other" summaries
+    /// and adds them, when [`proposal_due`] says so. Existing categories are
+    /// never changed or removed. Returns the categories added.
+    ///
+    /// # Errors
+    /// On database errors. A failed Claude call is logged and adds nothing.
+    pub async fn discover(
+        db: &DatabaseConnection,
+        claude: &Claude,
+        topic: &topics::Model,
+    ) -> ModelResult<Vec<Self>> {
+        let all = Self::all_for(db, topic.id).await?;
+        let active: Vec<&Self> = all.iter().filter(|c| c.active).collect();
+        let since = all.iter().map(|c| c.created_at).max();
+
+        let mut others = summaries::Entity::find()
+            .select_only()
+            .column(summaries::Column::Theme)
+            .filter(summaries::Column::TopicId.eq(topic.id))
+            .filter(summaries::Column::Category.eq(OTHER))
+            .filter(summaries::Column::Theme.ne(""));
+        let mut saved = summaries::Entity::find().filter(summaries::Column::TopicId.eq(topic.id));
+        if let Some(since) = since {
+            others = others.filter(summaries::Column::CreatedAt.gt(since));
+            saved = saved.filter(summaries::Column::CreatedAt.gt(since));
+        }
+        let themes: Vec<String> = others
+            .order_by_desc(summaries::Column::CreatedAt)
+            .limit(MAX_THEMES)
+            .into_tuple()
+            .all(db)
+            .await?;
+        let saved_since = saved.count(db).await?;
+        if !proposal_due(!active.is_empty(), themes.len(), saved_since) {
+            return Ok(vec![]);
+        }
+
+        let existing: Vec<CategoryChoice> =
+            active.iter().map(|c| CategoryChoice::from(*c)).collect();
+        let max = if existing.is_empty() {
+            FIRST_SET
+        } else {
+            LATER_SET
+        };
+        let proposed = match classifier::propose_categories(
+            claude,
+            &topic.name,
+            &existing,
+            &themes,
+            max,
+        )
+        .await
+        {
+            Ok(p) => p,
+            Err(err) => {
+                tracing::warn!(topic_id = topic.id, error = %err, "category proposal failed");
+                return Ok(vec![]);
+            }
+        };
+        let mut added = Vec::new();
+        for p in proposed {
+            if all
+                .iter()
+                .any(|c| c.name.eq_ignore_ascii_case(p.name.trim()))
+            {
+                continue;
+            }
+            let params = CategoryParams {
+                name: p.name,
+                definition: p.definition,
+            };
+            match Self::add(db, topic.id, &params, ORIGIN_AUTO).await {
+                Ok(c) => added.push(c),
+                Err(ModelError::Message(msg)) => {
+                    tracing::warn!(topic_id = topic.id, %msg, "skipped a proposed category");
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        if !added.is_empty() {
+            let names: Vec<&str> = added.iter().map(|c| c.name.as_str()).collect();
+            tracing::info!(topic_id = topic.id, added = ?names, "categories added from themes");
+        }
+        Ok(added)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{proposal_due, slug};
+
+    #[test]
+    fn proposes_only_when_enough_lands_in_other() {
+        assert!(!proposal_due(false, 19, 19), "too few themes");
+        assert!(proposal_due(false, 20, 20), "first set");
+        assert!(!proposal_due(true, 20, 200), "10% in other is fine");
+        assert!(proposal_due(true, 30, 200), "15% in other");
+    }
+
+    #[test]
+    fn makes_stable_keys() {
+        assert_eq!(slug("Too many settings!"), "too_many_settings");
+        assert_eq!(
+            slug("  Moving off spreadsheets  "),
+            "moving_off_spreadsheets"
+        );
+        assert_eq!(slug("???"), "category");
+    }
+}

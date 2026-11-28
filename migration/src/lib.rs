@@ -6,6 +6,10 @@ mod m20261128_000001_summaries;
 mod m20261128_000002_seen_items;
 
 mod m20261128_181835_prompts;
+mod m20261128_190728_topics;
+mod m20261128_191154_topic_categories;
+mod m20261128_192500_move_into_topics;
+mod m20261128_193000_topic_one_prompts;
 pub struct Migrator;
 
 #[async_trait::async_trait]
@@ -15,6 +19,10 @@ impl MigratorTrait for Migrator {
             Box::new(m20261128_000001_summaries::Migration),
             Box::new(m20261128_000002_seen_items::Migration),
             Box::new(m20261128_181835_prompts::Migration),
+            Box::new(m20261128_190728_topics::Migration),
+            Box::new(m20261128_191154_topic_categories::Migration),
+            Box::new(m20261128_192500_move_into_topics::Migration),
+            Box::new(m20261128_193000_topic_one_prompts::Migration),
             // inject-above (do not remove this comment)
         ]
     }

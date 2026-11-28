@@ -19,8 +19,6 @@ pub struct Settings {
     pub access: AccessSettings,
     #[serde(default)]
     pub privacy: PrivacySettings,
-    #[serde(default)]
-    pub keywords: Vec<String>,
     /// Most items any one source sends to Claude per run. The rest wait for
     /// the next run, so a flood of search results cannot run up cost.
     #[serde(default = "default_max_classified")]
@@ -40,9 +38,6 @@ pub struct RedditSettings {
     #[serde(default)]
     pub password: String,
     pub user_agent: String,
-    /// Subreddits to read.
-    #[serde(default)]
-    pub subreddits: Vec<String>,
     /// Listing pages (100 items each) to walk back per subreddit and kind
     /// before stopping, when no already-seen item is reached sooner.
     #[serde(default = "default_reddit_pages")]
@@ -108,7 +103,7 @@ pub struct PrivacySettings {
     pub id_hash_key: String,
 }
 
-/// Bluesky, searched by the plain keywords. Uses the public API, or signs in
+/// Bluesky, searched by each topic's plain keywords. Uses the public API, or signs in
 /// with an app password when `handle` and `app_password` are set.
 #[derive(Debug, Clone, Deserialize)]
 pub struct BlueskySettings {
@@ -141,7 +136,7 @@ impl Default for BlueskySettings {
     }
 }
 
-/// GitHub issues and discussions, searched by the plain keywords across all
+/// GitHub issues and discussions, searched by each topic's plain keywords across all
 /// public repositories. Read only when `token` is set.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GitHubSettings {

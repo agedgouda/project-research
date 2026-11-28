@@ -2,8 +2,9 @@
 //! [`SourceItem`], so filtering, summarising and saving are shared.
 //!
 //! Adding a source: write a client module with a `page` method that returns
-//! items newest first, add it to [`SourceClient`] and [`Feed`], and give it a
-//! settings block. Nothing after the fetch needs to change.
+//! items newest first, add it to [`SourceClient`], [`Feed`] and
+//! [`feeds_for`], give it a settings block, and list it in
+//! `topics::SOURCES`. Nothing after the fetch needs to change.
 //!
 //! Every source is read-only and uses an official API.
 
@@ -24,7 +25,7 @@ use self::{
     hackernews::HackerNewsClient,
     reddit::RedditClient,
 };
-use super::{keywords::search_terms, settings::Settings};
+use super::{keywords::search_terms, settings::Settings, topics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemKind {
@@ -179,64 +180,134 @@ pub fn enabled(settings: &Settings) -> Result<(Vec<SourceClient>, Vec<String>)> 
     } else {
         skipped.push("Hacker News: settings.hackernews.enabled is false".to_string());
     }
-    let terms = search_terms(&settings.keywords);
-    if settings.bluesky.enabled && !terms.is_empty() {
+    if settings.bluesky.enabled {
         clients.push(SourceClient::Bluesky(BlueskyClient::new(
             &settings.bluesky,
-            terms.clone(),
         )?));
-    } else if !settings.bluesky.enabled {
-        skipped.push("Bluesky: settings.bluesky.enabled is false".to_string());
     } else {
-        skipped.push("Bluesky: no plain keywords to search for".to_string());
+        skipped.push("Bluesky: settings.bluesky.enabled is false".to_string());
     }
-    if settings.github.is_configured() && !terms.is_empty() {
+    if settings.github.is_configured() {
         clients.push(SourceClient::GitHub(Box::new(GitHubClient::new(
             &settings.github,
-            terms,
         )?)));
-    } else if !settings.github.is_configured() {
-        skipped.push("GitHub: set GITHUB_TOKEN to read it".to_string());
     } else {
-        skipped.push("GitHub: no plain keywords to search for".to_string());
+        skipped.push("GitHub: set GITHUB_TOKEN to read it".to_string());
     }
     Ok((clients, skipped))
 }
 
-/// Every (source, community) the enabled sources read, for filter lists.
+/// Whether `source` is switched on and configured.
 #[must_use]
-pub fn configured_communities(settings: &Settings) -> Vec<(String, String)> {
+pub fn is_enabled(settings: &Settings, source: &str) -> bool {
+    match source {
+        reddit::SOURCE => settings.reddit.is_configured(),
+        hackernews::SOURCE => settings.hackernews.enabled,
+        bluesky::SOURCE => settings.bluesky.enabled,
+        github::SOURCE => settings.github.is_configured(),
+        _ => false,
+    }
+}
+
+/// The feeds `source` must read for these topics, each with the indexes
+/// (into `topics`) of the topics that want its items.
+#[must_use]
+pub fn feeds_for(source: &str, topics: &[topics::Model]) -> Vec<(Feed, Vec<usize>)> {
+    let readers: Vec<usize> = (0..topics.len())
+        .filter(|&i| topics[i].reads(source))
+        .collect();
+    if readers.is_empty() {
+        return vec![];
+    }
+    let mut feeds: Vec<(Feed, Vec<usize>)> = Vec::new();
+    match source {
+        reddit::SOURCE => {
+            let mut subs: Vec<String> = Vec::new();
+            for &i in &readers {
+                for sub in topics[i].subreddits() {
+                    if !subs.iter().any(|s| s.eq_ignore_ascii_case(&sub)) {
+                        subs.push(sub);
+                    }
+                }
+            }
+            for sub in subs {
+                let wanted: Vec<usize> = readers
+                    .iter()
+                    .copied()
+                    .filter(|&i| {
+                        topics[i]
+                            .subreddits()
+                            .iter()
+                            .any(|s| s.eq_ignore_ascii_case(&sub))
+                    })
+                    .collect();
+                for kind in [ItemKind::Post, ItemKind::Comment] {
+                    feeds.push((
+                        Feed::Reddit {
+                            subreddit: sub.clone(),
+                            kind,
+                        },
+                        wanted.clone(),
+                    ));
+                }
+            }
+        }
+        hackernews::SOURCE => feeds.push((Feed::HackerNews, readers)),
+        bluesky::SOURCE | github::SOURCE => {
+            // An item found by one topic's keyword may fit another topic too,
+            // so every reading topic looks at every search's results.
+            let mut terms: Vec<String> = Vec::new();
+            for &i in &readers {
+                for term in search_terms(&topics[i].keywords()) {
+                    if !terms.iter().any(|t| t.eq_ignore_ascii_case(&term)) {
+                        terms.push(term);
+                    }
+                }
+            }
+            for term in terms {
+                if source == bluesky::SOURCE {
+                    feeds.push((Feed::Bluesky { term }, readers.clone()));
+                } else {
+                    for kind in [GitHubKind::Issues, GitHubKind::Discussions] {
+                        feeds.push((
+                            Feed::GitHub {
+                                term: term.clone(),
+                                kind,
+                            },
+                            readers.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    feeds
+}
+
+/// Every (source, community) a topic reads from enabled sources, for filter
+/// lists.
+#[must_use]
+pub fn communities_for(settings: &Settings, topic: &topics::Model) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    if settings.reddit.is_configured() {
-        out.extend(
-            settings
-                .reddit
-                .subreddits
+    for source in topic.sources() {
+        if !is_enabled(settings, &source) {
+            continue;
+        }
+        let names: Vec<String> = match source.as_str() {
+            reddit::SOURCE => topic.subreddits(),
+            hackernews::SOURCE => hackernews::COMMUNITIES
                 .iter()
-                .map(|s| (reddit::SOURCE.to_string(), s.clone())),
-        );
-    }
-    if settings.hackernews.enabled {
-        out.extend(
-            hackernews::COMMUNITIES
+                .map(|c| (*c).to_string())
+                .collect(),
+            bluesky::SOURCE => search_terms(&topic.keywords()),
+            github::SOURCE => github::COMMUNITIES
                 .iter()
-                .map(|c| (hackernews::SOURCE.to_string(), (*c).to_string())),
-        );
-    }
-    let terms = search_terms(&settings.keywords);
-    if settings.bluesky.enabled {
-        out.extend(
-            terms
-                .iter()
-                .map(|t| (bluesky::SOURCE.to_string(), t.clone())),
-        );
-    }
-    if settings.github.is_configured() {
-        out.extend(
-            github::COMMUNITIES
-                .iter()
-                .map(|c| (github::SOURCE.to_string(), (*c).to_string())),
-        );
+                .map(|c| (*c).to_string())
+                .collect(),
+            _ => vec![],
+        };
+        out.extend(names.into_iter().map(|n| (source.clone(), n)));
     }
     out
 }
@@ -249,29 +320,6 @@ impl SourceClient {
             Self::HackerNews(_) => hackernews::SOURCE,
             Self::Bluesky(_) => bluesky::SOURCE,
             Self::GitHub(_) => github::SOURCE,
-        }
-    }
-
-    #[must_use]
-    pub fn feeds(&self) -> Vec<Feed> {
-        match self {
-            Self::Reddit(c) => c.feeds(),
-            Self::HackerNews(_) => vec![Feed::HackerNews],
-            Self::Bluesky(c) => c
-                .terms()
-                .iter()
-                .map(|term| Feed::Bluesky { term: term.clone() })
-                .collect(),
-            Self::GitHub(c) => c
-                .terms()
-                .iter()
-                .flat_map(|term| {
-                    [GitHubKind::Issues, GitHubKind::Discussions].map(|kind| Feed::GitHub {
-                        term: term.clone(),
-                        kind,
-                    })
-                })
-                .collect(),
         }
     }
 

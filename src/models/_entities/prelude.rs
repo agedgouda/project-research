@@ -3,3 +3,5 @@
 pub use super::prompts::Entity as Prompts;
 pub use super::seen_items::Entity as SeenItems;
 pub use super::summaries::Entity as Summaries;
+pub use super::topic_categories::Entity as TopicCategories;
+pub use super::topics::Entity as Topics;

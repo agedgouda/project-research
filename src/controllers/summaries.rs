@@ -13,6 +13,7 @@ use crate::{
         settings::Settings,
         sources,
         summaries::{self, SummaryFilter},
+        topics,
     },
     workers::fetch_summaries::{Worker as FetchSummariesWorker, WorkerArgs as FetchSummariesArgs},
 };
@@ -67,13 +68,20 @@ async fn meta(
     CurrentUser(_operator): CurrentUser<String>,
     State(ctx): State<AppContext>,
 ) -> Result<Response> {
-    // The communities the enabled sources read, then any other community
+    // The communities the enabled topics read, then any other community
     // that has summaries.
     let settings = Settings::from_context(&ctx)?;
-    let mut communities: Vec<Community> = sources::configured_communities(&settings)
-        .into_iter()
-        .map(|(source, community)| Community { source, community })
-        .collect();
+    let mut communities: Vec<Community> = Vec::new();
+    for topic in topics::Model::all(&ctx.db).await? {
+        for (source, community) in sources::communities_for(&settings, &topic) {
+            let known = communities
+                .iter()
+                .any(|c| c.source == source && c.community.eq_ignore_ascii_case(&community));
+            if !known {
+                communities.push(Community { source, community });
+            }
+        }
+    }
     for (source, community) in summaries::Model::communities(&ctx.db).await? {
         let known = communities
             .iter()
@@ -93,6 +101,7 @@ async fn meta(
 
 #[derive(Debug, Deserialize)]
 pub struct TrendsParams {
+    pub topic_id: i64,
     #[serde(default, deserialize_with = "summaries::empty_as_none")]
     pub weeks: Option<u32>,
     /// Last day included (YYYY-MM-DD); defaults to today (UTC).
@@ -110,7 +119,9 @@ async fn trends(
     let until = params
         .until
         .unwrap_or_else(|| chrono::Utc::now().date_naive());
-    let trends = summaries::Model::trends(&ctx.db, params.weeks.unwrap_or(12), until).await?;
+    let topic = topics::Model::find_by_id(&ctx.db, params.topic_id).await?;
+    let trends =
+        summaries::Model::trends(&ctx.db, topic.id, params.weeks.unwrap_or(12), until).await?;
     format::json(trends)
 }
 

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
-import { CATEGORY_LABELS, communityLabel, sourceLabel } from '../format.js'
+import { communityLabel, sourceLabel } from '../format.js'
 
 
 const PERIODS = [
@@ -10,12 +10,11 @@ const PERIODS = [
   { weeks: 26, label: '6 months' },
   { weeks: 52, label: '1 year' },
 ]
-// Bottom to top in the stack; the legend uses the same order.
-const SERIES = [
-  { key: 'too_complex', label: CATEGORY_LABELS.too_complex, color: 'var(--series-too-complex)' },
-  { key: 'no_tool', label: CATEGORY_LABELS.no_tool, color: 'var(--series-no-tool)' },
-]
+// Categorical colours, assigned in the topic's fixed category order (oldest
+// first) and never cycled. Past eight, categories fold into "Other".
+const SLOTS = 8
 
+const props = defineProps({ topic: { type: Object, required: true } })
 const emit = defineEmits(['show-summaries'])
 
 const weeks = ref(12)
@@ -28,7 +27,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    data.value = await api.trends({ weeks: weeks.value })
+    data.value = await api.trends({ topic_id: props.topic.id, weeks: weeks.value })
   } catch (e) {
     error.value = e.message
   } finally {
@@ -66,9 +65,33 @@ function niceMax(n) {
   return n
 }
 
-const weekRows = computed(() =>
-  (data.value?.weeks || []).map((w) => ({ ...w, total: w.too_complex + w.no_tool })),
-)
+// Bottom to top in the stack; the legend and table use the same order.
+// Colour follows the category's place in the topic's order, so dropping or
+// filtering one never repaints the others.
+const SERIES = computed(() => {
+  const named = (data.value?.categories || []).filter((c) => c.key !== 'other')
+  const shown = named.slice(0, SLOTS).map((c, i) => ({
+    key: c.key,
+    label: c.active ? c.name : `${c.name} (dropped)`,
+    color: `var(--series-${i + 1})`,
+  }))
+  shown.push({ key: 'other', label: 'Other', color: 'var(--series-other)' })
+  return shown
+})
+
+// Categories past the eighth are counted under "Other".
+const weekRows = computed(() => {
+  const keep = new Set(SERIES.value.map((s) => s.key))
+  return (data.value?.weeks || []).map((w) => {
+    const row = { week_start: w.week_start, total: w.total, avg_relevance: w.avg_relevance, other: 0 }
+    for (const [key, n] of Object.entries(w.counts)) {
+      if (keep.has(key) && key !== 'other') row[key] = n
+      else row.other += n
+    }
+    for (const s of SERIES.value) row[s.key] = row[s.key] || 0
+    return row
+  })
+})
 
 const chart = computed(() => {
   const rows = weekRows.value
@@ -85,8 +108,8 @@ const chart = computed(() => {
     const x = M.left + i * band + (band - barW) / 2
     let base = 0
     const segments = []
-    const visible = SERIES.filter((s) => r[s.key] > 0)
-    for (const s of SERIES) {
+    const visible = SERIES.value.filter((s) => r[s.key] > 0)
+    for (const s of SERIES.value) {
       const v = r[s.key]
       if (!v) continue
       const top = y(base + v)
@@ -148,10 +171,15 @@ function barList(items) {
 const tools = computed(() => barList(data.value?.tools || []))
 const communities = computed(() => barList(data.value?.communities || []))
 
-const share = computed(() => {
+// The category with the most summaries in the period, other than "Other".
+const top = computed(() => {
   const d = data.value
   if (!d || !d.total) return null
-  return Math.round((d.too_complex / d.total) * 100)
+  const best = d.categories
+    .filter((c) => c.key !== 'other' && c.count > 0)
+    .sort((a, b) => b.count - a.count)[0]
+  if (!best) return null
+  return { name: best.name, count: best.count, share: Math.round((best.count / d.total) * 100) }
 })
 
 // Change from the previous half of the period to the latest half.
@@ -200,9 +228,9 @@ const momentum = computed(() => {
         </div>
       </div>
       <div class="card stat">
-        <div class="stat-label">Find their tool too complex</div>
-        <div class="stat-value">{{ share === null ? '—' : `${share}%` }}</div>
-        <div class="muted small">{{ data.too_complex }} too complex · {{ data.no_tool }} no tool yet</div>
+        <div class="stat-label">Top category</div>
+        <div class="stat-value">{{ top ? `${top.share}%` : '—' }}</div>
+        <div class="muted small">{{ top ? `${top.name} · ${top.count} summaries` : 'No categories yet' }}</div>
       </div>
       <div class="card stat">
         <div class="stat-label">Average relevance</div>
@@ -338,15 +366,29 @@ const momentum = computed(() => {
 
 <style scoped>
 .viz-root {
-  --series-too-complex: #f47230;
-  --series-no-tool: #257de0;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --series-other: #9aa0a8;
   --series-single: #257de0;
   --grid: color-mix(in srgb, var(--muted) 22%, transparent);
 }
 @media (prefers-color-scheme: dark) {
   .viz-root {
-    --series-too-complex: #e76624;
-    --series-no-tool: #338ced;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --series-7: #9887ef;
+    --series-8: #eb6263;
+    --series-other: #6b7280;
     --series-single: #338ced;
   }
 }
