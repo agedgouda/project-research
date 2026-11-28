@@ -25,3 +25,7 @@ frontend/dist/
 .env
 .env.*
 !.env.example
+
+# Files a Forge deploy unpacks into the site folder
+/project_hell-cli
+/REVISION

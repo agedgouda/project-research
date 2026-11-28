@@ -56,7 +56,7 @@ database:
 auth:
   session:
     secret: '<%= get_env(name="SESSION_SECRET") %>'
-    cookie_name: projecthq_leads_session
+    cookie_name: project_research_session
     max_age: 1209600 # 14 days
     secure: true
 

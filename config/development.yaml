@@ -56,7 +56,7 @@ auth:
   # development uses Loco's built-in development key.
   session:
     secret: '<%= get_env(name="SESSION_SECRET", default="") %>'
-    cookie_name: projecthq_leads_session
+    cookie_name: project_research_session
     max_age: 1209600 # 14 days
     secure: false
 
@@ -75,7 +75,7 @@ settings:
     client_secret: '<%= get_env(name="REDDIT_CLIENT_SECRET", default="") %>'
     username: '<%= get_env(name="REDDIT_USERNAME", default="") %>'
     password: '<%= get_env(name="REDDIT_PASSWORD", default="") %>'
-    user_agent: '<%= get_env(name="REDDIT_USER_AGENT", default="server:projecthq-lead-finder:v0.1.0 (read-only lead research)") %>'
+    user_agent: '<%= get_env(name="REDDIT_USER_AGENT", default="server:project-research:v0.1.0 (read-only lead research)") %>'
   anthropic:
     api_key: '<%= get_env(name="ANTHROPIC_API_KEY", default="") %>'
     model: '<%= get_env(name="ANTHROPIC_MODEL", default="claude-haiku-5-5") %>'

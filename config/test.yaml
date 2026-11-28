@@ -40,14 +40,14 @@ database:
 
 auth:
   session:
-    cookie_name: projecthq_leads_session
+    cookie_name: project_research_session
     secure: false
 
 settings:
   reddit:
     client_id: ''
     client_secret: ''
-    user_agent: 'test:projecthq-lead-finder:v0.1.0'
+    user_agent: 'test:project-research:v0.1.0'
   anthropic:
     api_key: ''
     model: claude-haiku-5-5

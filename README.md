@@ -68,13 +68,13 @@ set -a; source .env; set +a
 1. Sign in to Reddit with the account the app should use, and open
    <https://www.reddit.com/prefs/apps>.
 2. Click **create another app…** (or **create app**).
-3. Name: e.g. `projecthq-lead-finder`. Type: **script**.
+3. Name: e.g. `project-research`. Type: **script**.
    Redirect URI: `http://localhost:8080` (required by the form, not used).
 4. Click **create app**. The string under the app name is the **client ID**;
    the **secret** is shown next to "secret".
 5. Set `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`.
 6. Set `REDDIT_USER_AGENT` in the format Reddit asks for, e.g.
-   `server:projecthq-lead-finder:v0.1.0 (by /u/your_username)`. Reddit throttles
+   `server:project-research:v0.1.0 (by /u/your_username)`. Reddit throttles
    or blocks generic user agents.
 7. Optional: set `REDDIT_USERNAME` and `REDDIT_PASSWORD` (the account that owns
    the app) to use the script-app password grant. Without them the app uses
@@ -100,8 +100,8 @@ set -a; source .env; set +a
 | `ID_HASH_KEY` | prod | Key for hashing Reddit item ids. Generate with `openssl rand -base64 48`. Changing it makes already-seen items get processed once more |
 | `CORS_ALLOWED_ORIGINS` | no | Comma-separated origins allowed to call the API from a browser, e.g. `https://app.example.com,https://admin.example.com`. Empty allows none |
 | `FETCH_INTERVAL_MINUTES` | no | Minutes between fetch runs, default `20`. Use a divisor of 60 (5, 10, 15, 20, 30) |
-| `DATABASE_URL` | prod | e.g. `sqlite:///var/lib/projecthq/leads.sqlite?mode=rwc` |
-| `HOST` | prod | Public base URL, e.g. `https://leads.example.com` |
+| `DATABASE_URL` | prod | e.g. `sqlite:///var/lib/project-research/leads.sqlite?mode=rwc` |
+| `HOST` | prod | Public base URL, e.g. `https://research-project.kidevelopment.com` |
 | `PORT`, `BINDING` | no | Default `5150`, and `localhost` (dev) / `0.0.0.0` (prod) |
 | `LOG_LEVEL` | no | `debug` (dev) / `info` (prod) |
 
@@ -192,71 +192,59 @@ Logs are JSON lines in production (`tracing`).
 
 ## Deploy on Laravel Forge
 
-The app is built on GitHub, not on the server, so deploys never load your
-other sites. The flow:
+The app is built on GitHub, not on the server, so the server never compiles
+anything. The flow:
 
 1. You push to `main`.
 2. GitHub Actions (`.github/workflows/release.yml`) runs the tests, builds the
    server and the frontend, and publishes them as a GitHub Release
-   (`projecthq-leads.tar.gz`).
+   (`project-research.tar.gz`).
 3. It then calls Forge's deployment trigger URL.
-4. Forge's deploy script downloads that release, unpacks it next to the
-   previous ones, points `current` at it, and restarts the app.
+4. Forge's deploy script downloads that release, unpacks it into the site's
+   `current` folder, and restarts the app.
 
-Forge's Nginx handles the domain and SSL and forwards requests to the app,
-and a Forge **Daemon** keeps the app running. Nothing needs to be installed
-on the server: no Rust, and Node.js is not used.
+Supervisor keeps the app running, and Nginx forwards the domain to it. Nothing
+needs to be installed on the server: no Rust, and Node.js is not used.
 
 The binary is built on Ubuntu 22.04, so it runs on Ubuntu 22.04 or newer.
-Check the server with `lsb_release -a`.
 
-### 1. GitHub access token for the server
+The examples below use the site `research-project.kidevelopment.com`. Replace
+it if yours differs.
 
-The server needs to download releases from your repository.
+### 1. GitHub access token (private repositories only)
 
-- **Private repository:** create a fine-grained personal access token
-  (GitHub → Settings → Developer settings → Personal access tokens →
-  Fine-grained tokens) limited to this one repository, with **Contents:
-  Read-only** and nothing else.
-- **Public repository:** no token is needed. Leave the token file empty.
-
-SSH in as `forge` and store it where only `forge` can read it:
+A public repository needs no token. For a private one, create a fine-grained
+token (your profile picture → Settings → Developer settings → Fine-grained
+tokens) limited to this repository, with **Contents: Read-only** only. Then,
+on the server as `forge`:
 
 ```sh
-mkdir -p ~/.config/projecthq ~/projecthq-data ~/projecthq-app/releases
-chmod 700 ~/.config/projecthq
-nano ~/.config/projecthq/github-token     # paste the token, save
-chmod 600 ~/.config/projecthq/github-token
+mkdir -p ~/.config/project-research
+printf '%s' 'PASTE_TOKEN_HERE' > ~/.config/project-research/github-token
+chmod 600 ~/.config/project-research/github-token
 ```
-
-`~/projecthq-data` holds the database, outside anything a deploy touches.
 
 ### 2. Create the site
 
-1. **Sites → New Site**. Domain: e.g. `leads.example.com`. Project type:
-   **Static HTML** (Nginx only forwards requests; no PHP is used).
-2. Install the repository on the site. Leave **Install Composer
-   dependencies** unticked. Forge needs the repository installed to run
-   deployments; nothing in the checkout is built or served.
-3. Turn **Quick Deploy** off. GitHub triggers the deploy once the build is
-   ready; a deploy started straight from the push would install the
-   previous build.
-4. **SSL → Let's Encrypt**, so the domain serves HTTPS. Production requires
-   it because the session cookie is only sent over HTTPS.
+1. Create the site in Forge with the repository installed. Leave Composer
+   unticked; nothing in the checkout is built or served.
+2. Turn **Quick Deploy** off. GitHub starts the deploy once the build is
+   ready.
+3. Add an SSL certificate (Let's Encrypt). Production needs HTTPS because the
+   session cookie is only sent over HTTPS.
 
 ### 3. Environment
 
 Open the site's **Environment** tab. Forge saves it as `.env` in the site
-folder, which Git ignores. Fill in every value (generate the secrets with
-`openssl rand -base64 48`, a different one for each). Quote any value
-containing spaces:
+folder. Fill in every value (generate each secret with
+`openssl rand -base64 48`). Quote any value containing spaces:
 
 ```sh
 LOCO_ENV=production
-HOST=https://leads.example.com
+HOST=https://research-project.kidevelopment.com
 BINDING=127.0.0.1
 PORT=5150
-DATABASE_URL=sqlite:///home/forge/projecthq-data/leads.sqlite?mode=rwc
+DATABASE_URL=sqlite:///home/forge/project-research-data/leads.sqlite?mode=rwc
 
 SESSION_SECRET=
 ID_HASH_KEY=
@@ -265,26 +253,27 @@ APP_API_KEY=
 
 REDDIT_CLIENT_ID=
 REDDIT_CLIENT_SECRET=
-REDDIT_USER_AGENT="server:projecthq-lead-finder:v0.1.0 (by /u/your_username)"
+REDDIT_USER_AGENT="server:project-research:v0.1.0 (by /u/your_username)"
 ANTHROPIC_API_KEY=
 
 CORS_ALLOWED_ORIGINS=
 FETCH_INTERVAL_MINUTES=20
 ```
 
-`BINDING=127.0.0.1` keeps the app reachable only through Nginx. If port
-`5150` is taken on this server, pick another and use it in step 5 too.
+Create the database folder once, outside the site so deploys never touch it:
+
+```sh
+mkdir -p ~/project-research-data
+```
 
 ### 4. Deploy script
 
-Replace the site's **Deploy Script** with the following. Set `REPO`, and put
-your daemon's ID (from step 6) in the last line:
+Replace the site's **Deploy Script** with:
 
 ```sh
 set -e
-REPO="your-github-user/your-repo"
-APP_DIR="$HOME/projecthq-app"
-TOKEN="$(cat "$HOME/.config/projecthq/github-token" 2>/dev/null || true)"
+REPO="agedgouda/project-research"
+TOKEN="$(cat "$HOME/.config/project-research/github-token" 2>/dev/null || true)"
 AUTH=()
 [ -n "$TOKEN" ] && AUTH=(-H "Authorization: Bearer $TOKEN")
 
@@ -294,92 +283,136 @@ git pull origin "$FORGE_SITE_BRANCH"
 # Find the newest build on GitHub
 ASSET_URL=$(curl -fsSL "${AUTH[@]}" -H "Accept: application/vnd.github+json" \
   "https://api.github.com/repos/$REPO/releases/latest" \
-  | python3 -c 'import sys, json; r = json.load(sys.stdin); print(next(a["url"] for a in r["assets"] if a["name"] == "projecthq-leads.tar.gz"))')
+  | python3 -c 'import sys, json; r = json.load(sys.stdin); print(next(a["url"] for a in r["assets"] if a["name"].endswith(".tar.gz")))')
 
-# Download and unpack it into a new release folder
-RELEASE="$APP_DIR/releases/$(date +%Y%m%d%H%M%S)"
-mkdir -p "$RELEASE"
+# Unpack it straight into the site folder
 curl -fsSL "${AUTH[@]}" -H "Accept: application/octet-stream" "$ASSET_URL" \
-  | tar -xz -C "$RELEASE" --strip-components=1
-echo "Deploying $(cat "$RELEASE/REVISION")"
+  | tar -xz -C "$FORGE_SITE_PATH" --strip-components=1
+echo "Deploying $(cat REVISION)"
 
-# Switch to it, keep the 5 newest releases
-ln -sfn "$RELEASE" "$APP_DIR/current"
-ls -1dt "$APP_DIR"/releases/* | tail -n +6 | xargs -r rm -rf
-
-# Restart the app (migrations run on start)
-sudo -S supervisorctl restart daemon-XXXXXX:*
+# Restart the app (supervisor starts it again; migrations run on start)
+pkill -f "project_hell-cli start" || true
 ```
 
-If the restart line asks for a password or fails, delete it and restart the
-daemon from the **Daemons** list after each deploy instead.
-
-**Rolling back:** point `current` at an older folder and restart the daemon:
+Click **Deploy Now** once, then check the app arrived:
 
 ```sh
-ln -sfn ~/projecthq-app/releases/<older-folder> ~/projecthq-app/current
+ls ~/research-project.kidevelopment.com/current/project_hell-cli
 ```
 
-### 5. Nginx
+### 5. Keep the app running (supervisor)
 
-Open the site's **Edit Files → Edit Nginx Configuration**. Inside the
-`server { listen 443 ... }` block, replace the existing `location / { ... }`
-block with the one below. Leave the `# FORGE CONFIG` and SSL lines as they
-are:
+On the server as `forge`, create the supervisor program (asks for the sudo
+password):
+
+```sh
+sudo tee /etc/supervisor/conf.d/project-research.conf > /dev/null <<'CONF'
+[program:project-research]
+command=bash -c 'set -a; source /home/forge/research-project.kidevelopment.com/.env; set +a; exec ./project_hell-cli start --all'
+directory=/home/forge/research-project.kidevelopment.com/current
+user=forge
+autostart=true
+autorestart=true
+startsecs=5
+stopwaitsecs=15
+stdout_logfile=/home/forge/project-research.log
+redirect_stderr=true
+CONF
+```
+
+Load and start it:
+
+```sh
+sudo supervisorctl reread && sudo supervisorctl update
+sudo supervisorctl status project-research
+```
+
+It should say `RUNNING`. Then check the app answers:
+
+```sh
+curl http://127.0.0.1:5150/_health
+```
+
+`start --all` runs the web server, the "Fetch now" worker and the fetch
+schedule in one process. Run only one, or the fetch job runs twice. The log
+is `/home/forge/project-research.log`.
+
+### 6. Nginx
+
+Forge puts the site's `location /` block in
+`/etc/nginx/forge-conf/<site-id>/site.conf`, which Forge rewrites. So instead
+of editing that, replace the site's main Nginx file
+(`/etc/nginx/sites-available/research-project.kidevelopment.com`, or the Nginx
+editor in Forge). Keep the numbers from your own file: the site id (`3525350`
+here) and the two certificate paths.
 
 ```nginx
-location / {
-    proxy_pass http://127.0.0.1:5150;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_read_timeout 60s;
+# FORGE CONFIG (DO NOT REMOVE!)
+include forge-conf/3525350/before/*;
+include forge-conf/3525350/research-project.kidevelopment.com/before/*;
+
+server {
+    http2 on;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name research-project.kidevelopment.com;
+    server_tokens off;
+    root /home/forge/research-project.kidevelopment.com/current/public;
+
+    # FORGE SSL (DO NOT REMOVE!)
+    ssl_certificate /etc/nginx/ssl/domains/2401096/4001223/server.crt;
+    ssl_certificate_key /etc/nginx/ssl/domains/2401096/4001223/server.key;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384;
+    ssl_prefer_server_ciphers off;
+    ssl_dhparam /etc/nginx/dhparams.pem;
+
+    add_header X-Frame-Options "SAMEORIGIN";
+    add_header X-XSS-Protection "1; mode=block";
+    add_header X-Content-Type-Options "nosniff";
+
+    charset utf-8;
+
+    # FORGE CONFIG (DO NOT REMOVE!)
+    include forge-conf/3525350/server/*;
+
+    location / {
+        proxy_pass http://127.0.0.1:5150;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+
+    access_log off;
+    error_log /var/log/nginx/3525350-error.log error;
 }
+
+# FORGE CONFIG (DO NOT REMOVE!)
+include forge-conf/3525350/after/*;
+include forge-conf/3525350/research-project.kidevelopment.com/after/*;
 ```
 
-### 6. Daemon
+Test and reload:
 
-**Server → Daemons → New Daemon** (replace `leads.example.com` with your
-site folder):
+```sh
+sudo nginx -t && sudo systemctl reload nginx
+curl https://research-project.kidevelopment.com/_health
+```
 
-| Field | Value |
-|---|---|
-| Command | `bash -c 'set -a; source /home/forge/leads.example.com/.env; set +a; exec ./project_hell-cli start --all'` |
-| User | `forge` |
-| Directory | `/home/forge/projecthq-app/current` |
-| Processes | `1` (one instance only, or the fetch job runs twice) |
-| Start Seconds | `5` |
-| Stop Seconds | `15` |
-| Stop Signal | `SIGTERM` |
-
-`start --all` runs the web server, the "Fetch now" worker and the 20-minute
-fetch schedule in this one process. Note the daemon's ID (e.g.
-`daemon-123456`) and put it in the deploy script's restart line.
+It should print `{"ok":true}`.
 
 ### 7. Connect GitHub to Forge
 
-1. In Forge, open the site's **Deployments** and copy the **Deployment
-   Trigger URL**. It works like a password: anyone with it can start a
-   deploy.
+1. In Forge, copy the site's **Deployment Trigger URL**. Treat it like a
+   password: anyone with it can start a deploy.
 2. In GitHub, open the repository's **Settings → Secrets and variables →
    Actions** and add a secret named `FORGE_DEPLOY_URL` with that URL.
 
-### 8. First deploy and check
-
-1. Push to `main`, or run **Build release** by hand from the repository's
-   **Actions** tab. When it finishes, it publishes a release and starts the
-   Forge deploy.
-2. Check it:
-
-   ```sh
-   curl https://leads.example.com/_health
-   ```
-
-3. Open `https://leads.example.com` and sign in with `APP_LOGIN_PASSWORD`.
-   The daemon's **View Log** shows the app's JSON logs, including each fetch
-   run's summary.
+From then on, every push to `main` builds, publishes and deploys.
 
 ### Backups
 
@@ -388,7 +421,7 @@ SQLite command line tool (`sudo apt install sqlite3`) and add a daily job
 under **Server → Scheduler**, run as `forge`:
 
 ```sh
-sqlite3 /home/forge/projecthq-data/leads.sqlite ".backup '/home/forge/projecthq-data/leads-$(date +\%a).sqlite'"
+sqlite3 /home/forge/project-research-data/leads.sqlite ".backup '/home/forge/project-research-data/leads-$(date +\%a).sqlite'"
 ```
 
 This keeps a rolling week of copies on the server. Copy them off the server
@@ -424,7 +457,7 @@ An invalid value returns `400`.
 
 ```sh
 curl -H "Authorization: Bearer $APP_API_KEY" \
-  "https://leads.example.com/api/complaints?status=new&min_score=7&since=2026-11-01&limit=20"
+  "https://research-project.kidevelopment.com/api/complaints?status=new&min_score=7&since=2026-11-01&limit=20"
 ```
 
 ```json

@@ -53,20 +53,20 @@ jobs:
 
       - name: Package
         run: |
-          pkg=dist/projecthq-leads
+          pkg=dist/project-research
           mkdir -p "$pkg/frontend"
           cp target/release/project_hell-cli "$pkg/"
           cp -r config "$pkg/"
           cp -r frontend/dist "$pkg/frontend/dist"
           echo "$GITHUB_SHA" > "$pkg/REVISION"
-          tar -C dist -czf projecthq-leads.tar.gz projecthq-leads
+          tar -C dist -czf project-research.tar.gz project-research
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="build-$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
-          gh release create "$tag" projecthq-leads.tar.gz \
+          gh release create "$tag" project-research.tar.gz \
             --target "$GITHUB_SHA" \
             --title "$tag" \
             --notes "Automatic build of $GITHUB_SHA" \
