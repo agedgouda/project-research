@@ -8,7 +8,7 @@ use serial_test::serial;
 use super::support::{assert_anonymous, clear_secret, create_lead, runtime_secret, LeadSpec};
 
 const PASSWORD_VAR: &str = "APP_LOGIN_PASSWORD";
-const COOKIE: &str = "projecthq_leads_session";
+const COOKIE: &str = "project_research_session";
 
 #[tokio::test]
 #[serial]
