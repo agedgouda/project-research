@@ -1,7 +1,7 @@
 //! Sign-in for the web pages. The password is generated at runtime.
 
 use loco_rs::testing::prelude::*;
-use project_hell::app::App;
+use project_research::app::App;
 use serde_json::json;
 use serial_test::serial;
 

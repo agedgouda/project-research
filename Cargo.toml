@@ -1,11 +1,11 @@
 [workspace]
 
 [package]
-name = "project_hell"
+name = "project_research"
 version = "0.1.0"
 edition = "2021"
 publish = false
-default-run = "project_hell-cli"
+default-run = "project_research-cli"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -43,7 +43,7 @@ hmac = "0.13.0"
 sha2 = "0.11.2"
 
 [[bin]]
-name = "project_hell-cli"
+name = "project_research-cli"
 path = "src/bin/main.rs"
 required-features = []
 

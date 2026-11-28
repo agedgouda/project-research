@@ -1,0 +1,71 @@
+<script setup>
+import { onMounted, ref } from 'vue'
+import { api } from '../api.js'
+import {
+  CATEGORY_LABELS,
+  SEGMENT_LABELS,
+  TEAM_SIZE_LABELS,
+  communityLabel,
+  formatDateTime,
+  scoreClass,
+  sourceLabel,
+  timeAgo,
+} from '../format.js'
+
+const props = defineProps({ id: { type: String, required: true } })
+
+// A summary of content, read-only. Nothing here identifies a person.
+const item = ref(null)
+const error = ref('')
+
+onMounted(async () => {
+  try {
+    item.value = await api.getSummary(props.id)
+  } catch (e) {
+    error.value = e.message
+  }
+})
+</script>
+
+<template>
+  <RouterLink to="/" class="back muted small">← All summaries</RouterLink>
+  <p v-if="error" class="error">{{ error }}</p>
+
+  <div v-if="item" class="detail">
+    <section class="card">
+      <div class="post-meta muted small">
+        <span>{{ sourceLabel(item.source) }} · {{ communityLabel(item.source, item.community) }}</span>
+        <span>·</span>
+        <span>{{ item.kind }}</span>
+        <span>·</span>
+        <span :title="formatDateTime(item.posted_at)">posted {{ timeAgo(item.posted_at) }}</span>
+      </div>
+      <h2>Summary</h2>
+      <p class="summary-text">{{ item.summary }}</p>
+      <h2>Pain points</h2>
+      <ul class="pain-points">
+        <li v-for="(p, i) in item.pain_points" :key="i">{{ p }}</li>
+        <li v-if="!item.pain_points.length" class="muted">None listed</li>
+      </ul>
+    </section>
+
+    <aside class="card">
+      <div class="side-head">
+        <span class="muted small">Relevance</span>
+        <span class="score score-lg" :class="scoreClass(item.relevance)">{{ item.relevance }}/10</span>
+      </div>
+      <dl class="facts">
+        <dt>Category</dt>
+        <dd>{{ CATEGORY_LABELS[item.category] || item.category }}</dd>
+        <dt>Tool</dt>
+        <dd>{{ item.current_tool || '—' }}</dd>
+        <dt>Segment</dt>
+        <dd>{{ SEGMENT_LABELS[item.segment] || item.segment }}</dd>
+        <dt>Team size</dt>
+        <dd>{{ TEAM_SIZE_LABELS[item.team_size] || item.team_size }}</dd>
+        <dt>Saved</dt>
+        <dd>{{ formatDateTime(item.created_at) }}</dd>
+      </dl>
+    </aside>
+  </div>
+</template>

@@ -1,2 +1,2 @@
 pub mod common;
-pub mod leads;
+pub mod summaries;

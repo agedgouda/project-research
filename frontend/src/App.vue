@@ -14,7 +14,7 @@ async function runFetch() {
   fetchMessage.value = ''
   try {
     await api.runFetch()
-    fetchMessage.value = 'Fetch started. New leads will appear in a few minutes.'
+    fetchMessage.value = 'Fetch started. New summaries will appear in a few minutes.'
   } catch (e) {
     fetchMessage.value = `Could not start fetch: ${e.message}`
   } finally {
@@ -34,7 +34,11 @@ async function logout() {
 
 <template>
   <header v-if="route.name !== 'login'" class="topbar">
-    <RouterLink to="/" class="brand">ProjectHQ <span>Leads</span></RouterLink>
+    <div class="topbar-nav">
+      <RouterLink to="/" class="brand">ProjectHQ <span>Research</span></RouterLink>
+      <RouterLink to="/" class="nav-link" exact-active-class="active">Summaries</RouterLink>
+      <RouterLink to="/trends" class="nav-link" active-class="active">Trends</RouterLink>
+    </div>
     <div class="topbar-actions">
       <span v-if="fetchMessage" class="muted small">{{ fetchMessage }}</span>
       <button class="btn" :disabled="fetching" @click="runFetch">

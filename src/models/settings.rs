@@ -46,9 +46,6 @@ pub struct AnthropicSettings {
     pub model: String,
     #[serde(default = "default_effort")]
     pub effort: String,
-    /// What ProjectHQ is, in a few sentences. The classifier uses it to write
-    /// the suggested reply angle.
-    pub product_pitch: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

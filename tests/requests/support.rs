@@ -4,15 +4,15 @@
 
 use chrono::{TimeZone, Utc};
 use loco_rs::app::AppContext;
-use project_hell::models::{
-    classifier::{Category, Classification, WorkType},
-    leads,
-    privacy::hash_item_id,
+use project_research::models::{
+    classifier::{Category, Classification, Segment, TeamSize},
     reddit::{ItemKind, RedditItem},
+    summaries,
 };
 
-/// Fields that would identify a Reddit user. None may appear in a response.
-pub const IDENTIFYING_FIELDS: &[&str] = &[
+/// Fields that would identify a person or an item, or that would make a
+/// summary look like a sales lead. None may appear in a response.
+pub const FORBIDDEN_FIELDS: &[&str] = &[
     "author",
     "username",
     "url",
@@ -21,6 +21,10 @@ pub const IDENTIFYING_FIELDS: &[&str] = &[
     "item_hash",
     "title",
     "body",
+    "status",
+    "notes",
+    "suggested_angle",
+    "fit_score",
 ];
 
 /// A fresh random secret, set as `var` for the app the test is about to boot.
@@ -34,21 +38,21 @@ pub fn clear_secret(var: &str) {
     std::env::remove_var(var);
 }
 
-pub struct LeadSpec<'a> {
-    /// A word put in the summary so a test can find this lead by search.
+pub struct SummarySpec<'a> {
+    /// A word put in the summary so a test can find this summary by search.
     pub label: &'a str,
-    pub subreddit: &'a str,
+    pub community: &'a str,
     pub category: Category,
-    pub fit_score: i64,
+    pub relevance: i64,
     pub day: u32,
 }
 
-pub async fn create_lead(ctx: &AppContext, spec: LeadSpec<'_>) -> leads::Model {
+pub async fn create_summary(ctx: &AppContext, spec: SummarySpec<'_>) -> summaries::Model {
     let reddit_id = format!("t3_{}", spec.label);
     let item = RedditItem {
         reddit_id: reddit_id.clone(),
         kind: ItemKind::Post,
-        subreddit: spec.subreddit.to_string(),
+        subreddit: spec.community.to_string(),
         title: Some("Asana is too complicated".to_string()),
         body: "We are a 4 person agency. Email me at jane@example.com, u/jane_pm".to_string(),
         author: "jane_pm".to_string(),
@@ -61,25 +65,23 @@ pub async fn create_lead(ctx: &AppContext, spec: LeadSpec<'_>) -> leads::Model {
         category: spec.category,
         current_tool: Some("Asana".to_string()),
         pain_points: vec!["too many settings".to_string(), "ask u/jane_pm".to_string()],
-        work_type: WorkType::Agency,
-        team_size: Some("4".to_string()),
-        fit_score: spec.fit_score,
+        segment: Segment::Agency,
+        team_size: TeamSize::Small,
+        relevance: spec.relevance,
         summary: format!(
             "A small agency ({}) finds Asana heavy. Contact jane@example.com.",
             spec.label
         ),
-        suggested_angle: "Show how quickly a 4 person team can get going.".to_string(),
     };
-    let hash = hash_item_id("test-key", &reddit_id);
-    leads::Model::create_from(&ctx.db, &hash, &item, &classification)
+    summaries::Model::create_from(&ctx.db, &item, &classification)
         .await
-        .expect("lead saved")
+        .expect("summary saved")
 }
 
 /// Fails the test if `json` contains any identifying field or value.
 pub fn assert_anonymous(json: &serde_json::Value) {
     let text = json.to_string();
-    for field in IDENTIFYING_FIELDS {
+    for field in FORBIDDEN_FIELDS {
         assert!(
             !text.contains(&format!("\"{field}\"")),
             "response exposes `{field}`: {text}"

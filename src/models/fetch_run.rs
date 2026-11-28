@@ -1,8 +1,8 @@
-//! One pass of the lead finder: list new posts and comments, pre-filter by
-//! keyword, classify the survivors, save an anonymous summary of each lead.
+//! One pass of the content finder: list new posts and comments, pre-filter by
+//! keyword, classify the survivors, save an anonymous summary of each summary.
 //!
-//! Run by the `fetch_leads` task (on the scheduler, or by hand) and by the
-//! `FetchLeads` worker (the "Fetch now" button).
+//! Run by the `fetch_summaries` task (on the scheduler, or by hand) and by the
+//! `FetchSummaries` worker (the "Fetch now" button).
 //!
 //! Privacy: post text is held in memory only while it is filtered and
 //! classified. Item ids are hashed before they touch the database or logs,
@@ -13,11 +13,11 @@ use loco_rs::prelude::*;
 use super::{
     classifier::{Category, Classifier, ClassifyError},
     keywords::KeywordFilter,
-    leads,
     privacy::hash_item_id,
     reddit::{ItemKind, RedditClient, RedditItem},
     seen_items::{self, Outcome},
     settings::Settings,
+    summaries,
 };
 
 /// Stop classifying after this many failures in a row: the API is down or
@@ -32,7 +32,7 @@ pub struct FetchReport {
     pub new_items: u64,
     pub keyword_matches: u64,
     pub classified: u64,
-    pub leads_saved: u64,
+    pub summaries_saved: u64,
     pub not_relevant: u64,
     pub failures: u64,
 }
@@ -85,7 +85,7 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
     };
     tracing::info!(
         subreddits = run.settings.subreddits.len(),
-        "lead fetch started"
+        "content fetch started"
     );
     let subreddits = run.settings.subreddits.clone();
     'outer: for subreddit in &subreddits {
@@ -106,10 +106,10 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
         new_items = r.new_items,
         keyword_matches = r.keyword_matches,
         classified = r.classified,
-        leads_saved = r.leads_saved,
+        summaries_saved = r.summaries_saved,
         not_relevant = r.not_relevant,
         failures = r.failures,
-        "lead fetch finished"
+        "content fetch finished"
     );
     Ok(r)
 }
@@ -164,7 +164,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Classifies one keyword match and stores it if it is a lead.
+    /// Classifies one keyword match and stores its summary if relevant.
     async fn process(&mut self, hash: &str, item: &RedditItem) -> Result<()> {
         if !seen_items::Model::claim(self.db, hash).await? {
             return Ok(());
@@ -179,15 +179,16 @@ impl Run<'_> {
                     seen_items::Model::finish(self.db, hash, Outcome::NotRelevant).await?;
                     return Ok(());
                 }
-                let lead = leads::Model::create_from(self.db, hash, item, &c).await?;
-                seen_items::Model::finish(self.db, hash, Outcome::Lead).await?;
-                self.report.leads_saved += 1;
+                let summary = summaries::Model::create_from(self.db, item, &c).await?;
+                seen_items::Model::finish(self.db, hash, Outcome::Summary).await?;
+                self.report.summaries_saved += 1;
                 tracing::info!(
-                    lead_id = lead.id,
-                    subreddit = %lead.subreddit,
-                    fit_score = lead.fit_score,
-                    category = %lead.category,
-                    "saved lead"
+                    summary_id = summary.id,
+                    source = %summary.source,
+                    community = %summary.community,
+                    relevance = summary.relevance,
+                    category = %summary.category,
+                    "saved summary"
                 );
             }
             Err(ClassifyError::Refused(category)) => {

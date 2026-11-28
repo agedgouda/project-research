@@ -1,5 +1,5 @@
 use loco_rs::testing::prelude::*;
-use project_hell::{app::App, models::_entities::seen_items};
+use project_research::{app::App, models::_entities::seen_items};
 use sea_orm::EntityTrait;
 use serial_test::serial;
 

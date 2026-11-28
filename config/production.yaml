@@ -63,8 +63,8 @@ auth:
 scheduler:
   output: stdout
   jobs:
-    fetch_leads:
-      run: "fetch_leads"
+    fetch_summaries:
+      run: "fetch_summaries"
       schedule: "0 */<%= get_env(name="FETCH_INTERVAL_MINUTES", default="20") %> * * * *"
 
 settings:
@@ -78,12 +78,6 @@ settings:
     api_key: '<%= get_env(name="ANTHROPIC_API_KEY") %>'
     model: '<%= get_env(name="ANTHROPIC_MODEL", default="claude-haiku-5-5") %>'
     effort: low
-    product_pitch: >-
-      ProjectHQ (about.projecthq.com) is a deliberately simple project
-      management tool for independent project managers and small teams at
-      agencies and small companies. It focuses on the essentials so a team
-      can get organized quickly without a long setup or a steep learning
-      curve.
   # Reddit item ids are stored only as an HMAC hash with this key, so stored
   # rows cannot be traced back to a post. Changing it re-processes items once.
   privacy:

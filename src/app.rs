@@ -16,7 +16,7 @@ use std::path::Path;
 #[allow(unused_imports)]
 use crate::{
     controllers,
-    models::_entities::{leads, seen_items},
+    models::_entities::{seen_items, summaries},
     tasks, workers,
 };
 
@@ -52,23 +52,23 @@ impl Hooks for App {
     fn routes(_ctx: &AppContext) -> AppRoutes {
         AppRoutes::with_default_routes() // controller routes below
             .add_route(controllers::complaints::routes())
-            .add_route(controllers::leads::routes())
+            .add_route(controllers::summaries::routes())
             .add_route(controllers::session::routes())
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue
-            .register(crate::workers::fetch_leads::Worker::build(ctx))
+            .register(crate::workers::fetch_summaries::Worker::build(ctx))
             .await?;
         Ok(())
     }
 
     #[allow(unused_variables)]
     fn register_tasks(tasks: &mut Tasks) {
-        tasks.register(tasks::fetch_leads::FetchLeads);
+        tasks.register(tasks::fetch_summaries::FetchSummaries);
         // tasks-inject (do not remove)
     }
     async fn truncate(ctx: &AppContext) -> Result<()> {
-        truncate_table(&ctx.db, leads::Entity).await?;
+        truncate_table(&ctx.db, summaries::Entity).await?;
         truncate_table(&ctx.db, seen_items::Entity).await?;
         Ok(())
     }

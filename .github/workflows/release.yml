@@ -55,7 +55,7 @@ jobs:
         run: |
           pkg=dist/project-research
           mkdir -p "$pkg/frontend"
-          cp target/release/project_hell-cli "$pkg/"
+          cp target/release/project_research-cli "$pkg/"
           cp -r config "$pkg/"
           cp -r frontend/dist "$pkg/frontend/dist"
           echo "$GITHUB_SHA" > "$pkg/REVISION"

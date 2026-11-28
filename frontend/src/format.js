@@ -3,11 +3,33 @@ export const CATEGORY_LABELS = {
   no_tool: 'No tool yet',
 }
 
-export const WORK_TYPE_LABELS = {
+export const SOURCE_LABELS = {
+  reddit: 'Reddit',
+}
+
+export function sourceLabel(source) {
+  return SOURCE_LABELS[source] || source
+}
+
+// How a community is usually written on its site, e.g. r/agency on Reddit.
+export function communityLabel(source, community) {
+  if (source === 'reddit') return `r/${community}`
+  return community
+}
+
+export const SEGMENT_LABELS = {
   agency: 'Agency',
   freelance: 'Freelance',
   small_company: 'Small company',
   other: 'Other',
+  unknown: 'Unknown',
+}
+
+export const TEAM_SIZE_LABELS = {
+  solo: 'Solo',
+  '2-10': '2–10',
+  '11-50': '11–50',
+  '51+': '51+',
   unknown: 'Unknown',
 }
 

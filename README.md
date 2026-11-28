@@ -1,8 +1,11 @@
-# ProjectHQ Lead Finder
+# Research Project
 
-Finds Reddit posts and comments where people say their project management
-tool is too complicated, or that they have no tool yet and need one. It is
-aimed at independent PMs and PMs at small companies and agencies.
+Collects anonymous summaries of online content where people say their
+project management tool is too complicated, or that they have no tool yet and
+need one, and charts the trends. It is aimed at independent PMs and PMs at
+small companies and agencies. Reddit is the first source; each summary records
+its `source` (e.g. `reddit`) and `community` (e.g. the subreddit) so more
+sources can be added.
 
 The app only reads Reddit. It never posts, votes or replies, and it stores no
 data that identifies anyone (see Privacy below).
@@ -11,16 +14,30 @@ How it works:
 
 1. Every 20 minutes (configurable), a job reads the newest posts and comments
    in the configured subreddits through the official Reddit API.
-2. A keyword pre-filter drops everything unlikely to be a lead.
-3. Each item that matches is classified by Claude (`claude-haiku-5-5`) into
-   `too_complex`, `no_tool` or `not_relevant`, with pain points, current tool,
-   work type, team size, a 1-10 fit score, a summary and a suggested reply
-   angle.
-4. For leads that are not `not_relevant`, only that anonymous summary is saved.
+2. A keyword pre-filter drops everything unlikely to be relevant.
+3. Each item that matches is summarised by Claude (`claude-haiku-5-5`): a
+   category (`too_complex`, `no_tool` or `not_relevant`), the PM tool it is
+   about, pain points, a market segment, a team size band, a 1-10 relevance
+   score and a short summary.
+4. For items that are not `not_relevant`, only that anonymous summary is saved.
 5. Every item the job looks at is recorded by a keyed hash of its id, so no
    item is processed twice.
 
 ## Privacy: no user-identifiable data
+
+This is a market research database. Each row describes a piece of content,
+never a person, and there are no contact, follow-up or outreach fields
+(no status, notes or reply suggestions). Anything to do with sales leads
+belongs in a separate database.
+
+The database has two tables:
+
+| Table | Columns |
+|---|---|
+| `summaries` | `id`, `source`, `community`, `kind` (post/comment), `posted_at` (hour), `category`, `current_tool`, `pain_points`, `segment`, `team_size` (band), `relevance`, `summary`, `created_at`, `updated_at` |
+| `seen_items` | `id`, `item_hash`, `outcome`, `created_at`, `updated_at` |
+
+There is no column linking the two tables.
 
 The app stores nothing that can identify or lead back to a Reddit user:
 
@@ -29,7 +46,9 @@ The app stores nothing that can identify or lead back to a Reddit user:
 - **Item ids** are kept only as an HMAC-SHA256 hash keyed with
   `ID_HASH_KEY`, enough to de-duplicate but not to find the post.
 - **Post times** are rounded down to the hour.
-- **Saved text** (summary, pain points, angle, tool, team size) comes from
+- **Team size** is stored only as a band (`solo`, `2-10`, `11-50`, `51+`,
+  `unknown`), never as an exact number.
+- **Saved text** (summary, pain points, tool) comes from
   the classifier, which is told never to include names, handles, companies,
   locations, contact details, links or quotes. It is then scrubbed in code
   for emails, links, `u/` and `@` handles and phone numbers.
@@ -37,8 +56,8 @@ The app stores nothing that can identify or lead back to a Reddit user:
 - **Post text** is sent to the Claude API to be classified, and is then
   discarded.
 
-The trade-off: a lead cannot be opened on Reddit from the app. It is an
-anonymous record of a need, which is what the reports are built on.
+The trade-off: a summary cannot be opened on Reddit from the app. It is an
+anonymous record of a need, which is what the trends are built on.
 
 Built with [Loco](https://loco.rs) (Rust: axum, tokio, Sea-ORM on SQLite via
 sqlx, reqwest) and a Vue 3 + Vite frontend that the Rust server serves as
@@ -100,7 +119,7 @@ set -a; source .env; set +a
 | `ID_HASH_KEY` | prod | Key for hashing Reddit item ids. Generate with `openssl rand -base64 48`. Changing it makes already-seen items get processed once more |
 | `CORS_ALLOWED_ORIGINS` | no | Comma-separated origins allowed to call the API from a browser, e.g. `https://app.example.com,https://admin.example.com`. Empty allows none |
 | `FETCH_INTERVAL_MINUTES` | no | Minutes between fetch runs, default `20`. Use a divisor of 60 (5, 10, 15, 20, 30) |
-| `DATABASE_URL` | prod | e.g. `sqlite:///var/lib/project-research/leads.sqlite?mode=rwc` |
+| `DATABASE_URL` | prod | e.g. `sqlite:///var/lib/project-research/research.sqlite?mode=rwc` |
 | `HOST` | prod | Public base URL, e.g. `https://research-project.kidevelopment.com` |
 | `PORT`, `BINDING` | no | Default `5150`, and `localhost` (dev) / `0.0.0.0` (prod) |
 | `LOG_LEVEL` | no | `debug` (dev) / `info` (prod) |
@@ -109,8 +128,7 @@ In development every variable is optional, so the server boots without them;
 the fetch job reports which credentials are missing. In production
 (`LOCO_ENV=production`) the server refuses to start if a required one is unset.
 
-Subreddits, keywords, the ProjectHQ description used for reply angles, and
-other non-secret settings live under `settings:` in `config/development.yaml`
+Subreddits, keywords and other non-secret settings live under `settings:` in `config/development.yaml`
 and `config/production.yaml`. Keywords are plain phrases (case-insensitive,
 whole words) or regular expressions prefixed with `re:`.
 
@@ -136,8 +154,8 @@ proxies `/auth`, `/internal`, `/api` and `/_health` to the backend.
 Run the fetch job immediately, any of these ways:
 
 - the **Fetch now** button in the page header;
-- `cargo loco task fetch_leads` (runs once and prints a summary);
-- `cargo loco scheduler --name fetch_leads`.
+- `cargo loco task fetch_summaries` (runs once and prints a report);
+- `cargo loco scheduler --name fetch_summaries`.
 
 `cargo loco start` alone runs only the web server. Use `--all` to include the
 scheduler, or run `cargo loco scheduler` as a separate process.
@@ -171,11 +189,11 @@ cd frontend && npm ci && npm run build && cd ..   # writes frontend/dist
 cargo build --release
 ```
 
-Deploy `target/release/project_hell-cli`, the `config/` folder and
+Deploy `target/release/project_research-cli`, the `config/` folder and
 `frontend/dist/` together, keeping the same layout. From that folder:
 
 ```sh
-LOCO_ENV=production ./project_hell-cli start --all
+LOCO_ENV=production ./project_research-cli start --all
 ```
 
 `--all` runs the web server, the background worker for the **Fetch now**
@@ -244,7 +262,7 @@ LOCO_ENV=production
 HOST=https://research-project.kidevelopment.com
 BINDING=127.0.0.1
 PORT=5150
-DATABASE_URL=sqlite:///home/forge/project-research-data/leads.sqlite?mode=rwc
+DATABASE_URL=sqlite:///home/forge/project-research-data/research.sqlite?mode=rwc
 
 SESSION_SECRET=
 ID_HASH_KEY=
@@ -291,13 +309,13 @@ curl -fsSL "${AUTH[@]}" -H "Accept: application/octet-stream" "$ASSET_URL" \
 echo "Deploying $(cat REVISION)"
 
 # Restart the app (supervisor starts it again; migrations run on start)
-pkill -f "project_hell-cli start" || true
+pkill -f "project_research-cli start" || true
 ```
 
 Click **Deploy Now** once, then check the app arrived:
 
 ```sh
-ls ~/research-project.kidevelopment.com/current/project_hell-cli
+ls ~/research-project.kidevelopment.com/current/project_research-cli
 ```
 
 ### 5. Keep the app running (supervisor)
@@ -308,7 +326,7 @@ password):
 ```sh
 sudo tee /etc/supervisor/conf.d/project-research.conf > /dev/null <<'CONF'
 [program:project-research]
-command=bash -c 'set -a; source /home/forge/research-project.kidevelopment.com/.env; set +a; exec ./project_hell-cli start --all'
+command=bash -c 'set -a; source /home/forge/research-project.kidevelopment.com/.env; set +a; exec ./project_research-cli start --all'
 directory=/home/forge/research-project.kidevelopment.com/current
 user=forge
 autostart=true
@@ -421,7 +439,7 @@ SQLite command line tool (`sudo apt install sqlite3`) and add a daily job
 under **Server → Scheduler**, run as `forge`:
 
 ```sh
-sqlite3 /home/forge/project-research-data/leads.sqlite ".backup '/home/forge/project-research-data/leads-$(date +\%a).sqlite'"
+sqlite3 /home/forge/project-research-data/research.sqlite ".backup '/home/forge/project-research-data/research-$(date +\%a).sqlite'"
 ```
 
 This keeps a rolling week of copies on the server. Copy them off the server
@@ -441,14 +459,14 @@ A missing or wrong key returns `401`.
 
 ### `GET /api/complaints`
 
-Lists leads, newest first (by Reddit post time).
+Lists summaries, newest first (by post time).
 
 | Query param | Type | Meaning |
 |---|---|---|
-| `status` | `new` \| `replied` \| `ignored` | Only this status |
-| `min_score` | integer 1-10 | Fit score at least this |
+| `min_relevance` | integer 1-10 | Relevance at least this |
 | `category` | `too_complex` \| `no_tool` | Only this category |
-| `subreddit` | string | Exact subreddit name, e.g. `agency` |
+| `source` | string | Only this source, e.g. `reddit` |
+| `community` | string | Exact community name, e.g. the subreddit `agency` |
 | `since` | ISO date or RFC 3339 timestamp | Posted at or after this, e.g. `2026-11-01` or `2026-11-01T09:00:00Z` |
 | `limit` | integer | Page size, default 50, max 200 |
 | `offset` | integer | Rows to skip, default 0 |
@@ -457,7 +475,7 @@ An invalid value returns `400`.
 
 ```sh
 curl -H "Authorization: Bearer $APP_API_KEY" \
-  "https://research-project.kidevelopment.com/api/complaints?status=new&min_score=7&since=2026-11-01&limit=20"
+  "https://research-project.kidevelopment.com/api/complaints?min_relevance=7&since=2026-11-01&limit=20"
 ```
 
 ```json
@@ -465,21 +483,18 @@ curl -H "Authorization: Bearer $APP_API_KEY" \
   "items": [
     {
       "id": 42,
+      "source": "reddit",
+      "community": "agency",
       "kind": "post",
-      "subreddit": "agency",
-      "created_at": "2026-11-26T14:00:00+00:00",
-      "fetched_at": "2026-11-26T14:20:02+00:00",
-      "updated_at": "2026-11-26T14:20:02+00:00",
+      "posted_at": "2026-11-26T14:00:00+00:00",
+      "created_at": "2026-11-26T14:20:02+00:00",
       "category": "too_complex",
       "current_tool": "ClickUp",
       "pain_points": ["too many views and settings", "team won't adopt it"],
-      "work_type": "agency",
-      "team_size": "5",
-      "fit_score": 9,
-      "summary": "…",
-      "suggested_angle": "…",
-      "status": "new",
-      "notes": null
+      "segment": "agency",
+      "team_size": "2-10",
+      "relevance": 9,
+      "summary": "…"
     }
   ],
   "total": 1,
@@ -488,14 +503,14 @@ curl -H "Authorization: Bearer $APP_API_KEY" \
 }
 ```
 
-`created_at` is when the post or comment was made, rounded down to the hour;
-`fetched_at` is when this app saved it. `team_size`, `current_tool` and `notes`
-may be `null`. No field identifies the poster: there is no username, link,
-Reddit id, title or post text.
+`posted_at` is when the post or comment was made, rounded down to the hour;
+`created_at` is when this app saved the summary. `current_tool` may be
+`null`. No field identifies anyone: there is no username, link, source id,
+title or post text.
 
 ### `GET /api/complaints/{id}`
 
-One lead, with the same fields as a list item. `404` if there is no such lead.
+One summary, with the same fields as a list item. `404` if there is no such summary.
 
 ### Other endpoints
 
@@ -514,15 +529,15 @@ src/models/fetch_run.rs      one fetch pass: list → keyword filter → classif
 src/models/reddit.rs         Reddit API client (OAuth, rate limiting)
 src/models/classifier.rs     Claude classification with structured JSON output
 src/models/keywords.rs       keyword pre-filter
-src/models/leads.rs          leads: filters, finders, status/notes changes
+src/models/summaries.rs      summaries: filters, finders, trends
 src/models/seen_items.rs     dedupe: a keyed hash of every item ever looked at
 src/models/privacy.rs        id hashing, time rounding, scrubbing of saved text
 src/models/settings.rs       typed `settings:` config
 src/controllers/complaints.rs public API
-src/controllers/leads.rs     internal API for the web pages, "Fetch now"
+src/controllers/summaries.rs internal API for the web pages, trends, "Fetch now"
 src/controllers/session.rs   sign-in
-src/tasks/fetch_leads.rs     `cargo loco task fetch_leads`
-src/workers/fetch_leads.rs   background job for the "Fetch now" button
+src/tasks/fetch_summaries.rs `cargo loco task fetch_summaries`
+src/workers/fetch_summaries.rs background job for the "Fetch now" button
 frontend/                    Vue 3 + Vite app
 config/*.yaml                settings per environment
 ```

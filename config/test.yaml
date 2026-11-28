@@ -28,7 +28,7 @@ workers:
   mode: ForegroundBlocking
 
 database:
-  uri: <%= get_env(name="DATABASE_URL", default="sqlite://project_hell_test.sqlite?mode=rwc") %>
+  uri: <%= get_env(name="DATABASE_URL", default="sqlite://research_test.sqlite?mode=rwc") %>
   enable_logging: false
   connect_timeout: <%= get_env(name="DB_CONNECT_TIMEOUT", default="500") %>
   idle_timeout: <%= get_env(name="DB_IDLE_TIMEOUT", default="500") %>
@@ -52,7 +52,6 @@ settings:
     api_key: ''
     model: claude-haiku-5-5
     effort: low
-    product_pitch: ProjectHQ is a simple project management tool.
   # Reddit item ids are stored only as an HMAC hash with this key, so stored
   # rows cannot be traced back to a post. Changing it re-processes items once.
   privacy:

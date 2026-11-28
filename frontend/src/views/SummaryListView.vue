@@ -1,18 +1,26 @@
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
-import { CATEGORY_LABELS, formatDate, scoreClass, snippet, timeAgo } from '../format.js'
+import {
+  CATEGORY_LABELS,
+  communityLabel,
+  formatDate,
+  scoreClass,
+  snippet,
+  sourceLabel,
+  timeAgo,
+} from '../format.js'
 
 const route = useRoute()
 const router = useRouter()
 
-const FILTER_KEYS = ['status', 'min_score', 'subreddit', 'category', 'since', 'until', 'q', 'page']
+const FILTER_KEYS = ['min_relevance', 'source', 'community', 'category', 'since', 'until', 'q', 'page']
 
 const filters = reactive({
-  status: 'new',
-  min_score: '',
-  subreddit: '',
+  min_relevance: '',
+  source: '',
+  community: '',
   category: '',
   since: '',
   until: '',
@@ -20,7 +28,12 @@ const filters = reactive({
   page: 1,
 })
 
-const subreddits = ref([])
+const sources = ref([])
+const communities = ref([])
+// Only the communities of the chosen source, or all of them.
+const communityOptions = computed(() =>
+  communities.value.filter((c) => !filters.source || c.source === filters.source),
+)
 const result = ref({ items: [], page: 1, total_pages: 0, total_items: 0 })
 const loading = ref(false)
 const error = ref('')
@@ -36,7 +49,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    result.value = await api.listLeads({ ...filters, page_size: 50 })
+    result.value = await api.listSummaries({ ...filters, page_size: 50 })
   } catch (e) {
     error.value = e.message
   } finally {
@@ -61,9 +74,9 @@ function applyFilters({ debounce = false, keepPage = false } = {}) {
 
 function resetFilters() {
   Object.assign(filters, {
-    status: '',
-    min_score: '',
-    subreddit: '',
+    min_relevance: '',
+    source: '',
+  community: '',
     category: '',
     since: '',
     until: '',
@@ -91,7 +104,8 @@ onMounted(async () => {
   load()
   try {
     const meta = await api.meta()
-    subreddits.value = meta.subreddits
+    sources.value = meta.sources
+    communities.value = meta.communities
   } catch {
     /* filter list is optional */
   }
@@ -104,31 +118,35 @@ onMounted(async () => {
       v-model="filters.q"
       class="search"
       type="search"
-      placeholder="Search summaries, angles, tools, notes…"
+      placeholder="Search summaries and tools…"
       @input="applyFilters({ debounce: true })"
     />
     <div class="filter-row">
       <label>
-        Status
-        <select v-model="filters.status" @change="applyFilters()">
-          <option value="">All</option>
-          <option value="new">New</option>
-          <option value="replied">Replied</option>
-          <option value="ignored">Ignored</option>
-        </select>
-      </label>
-      <label>
-        Min score
-        <select v-model="filters.min_score" @change="applyFilters()">
+        Min relevance
+        <select v-model="filters.min_relevance" @change="applyFilters()">
           <option value="">Any</option>
           <option v-for="n in [3, 5, 6, 7, 8, 9]" :key="n" :value="String(n)">{{ n }}+</option>
         </select>
       </label>
       <label>
-        Subreddit
-        <select v-model="filters.subreddit" @change="applyFilters()">
+        Source
+        <select v-model="filters.source" @change="filters.community = ''; applyFilters()">
           <option value="">All</option>
-          <option v-for="s in subreddits" :key="s" :value="s">r/{{ s }}</option>
+          <option v-for="s in sources" :key="s" :value="s">{{ sourceLabel(s) }}</option>
+        </select>
+      </label>
+      <label>
+        Community
+        <select v-model="filters.community" @change="applyFilters()">
+          <option value="">All</option>
+          <option
+            v-for="c in communityOptions"
+            :key="`${c.source}/${c.community}`"
+            :value="c.community"
+          >
+            {{ communityLabel(c.source, c.community) }}
+          </option>
         </select>
       </label>
       <label>
@@ -155,45 +173,46 @@ onMounted(async () => {
 
   <section class="card table-card">
     <div class="table-meta muted small">
-      <span>{{ result.total_items }} lead{{ result.total_items === 1 ? '' : 's' }}</span>
+      <span>{{ result.total_items }} {{ result.total_items === 1 ? 'summary' : 'summaries' }}</span>
       <span v-if="loading">Loading…</span>
     </div>
-    <table class="leads">
+    <table class="data">
       <thead>
         <tr>
           <th class="col-date">Date</th>
-          <th class="col-sub">Subreddit</th>
+          <th class="col-sub">Source</th>
           <th>Summary</th>
           <th class="col-tool">Current tool</th>
           <th class="col-cat">Category</th>
-          <th class="col-score">Fit</th>
-          <th class="col-status">Status</th>
+          <th class="col-score">Relevance</th>
         </tr>
       </thead>
       <tbody>
         <tr
-          v-for="lead in result.items"
-          :key="lead.id"
-          class="lead-row"
-          @click="router.push({ name: 'lead', params: { id: lead.id } })"
+          v-for="item in result.items"
+          :key="item.id"
+          class="summary-row"
+          @click="router.push({ name: 'summary', params: { id: item.id } })"
         >
-          <td class="col-date" :title="formatDate(lead.created_at)">{{ timeAgo(lead.created_at) }}</td>
-          <td class="col-sub">r/{{ lead.subreddit }}</td>
+          <td class="col-date" :title="formatDate(item.posted_at)">{{ timeAgo(item.posted_at) }}</td>
+          <td class="col-sub">
+            {{ sourceLabel(item.source) }}
+            <div class="muted small">{{ communityLabel(item.source, item.community) }}</div>
+          </td>
           <td>
-            <RouterLink :to="{ name: 'lead', params: { id: lead.id } }" class="lead-title" @click.stop>
-              <span v-if="lead.kind === 'comment'" class="pill pill-muted">comment</span>
-              {{ snippet(lead.summary, 160) }}
+            <RouterLink :to="{ name: 'summary', params: { id: item.id } }" class="summary-title" @click.stop>
+              <span v-if="item.kind === 'comment'" class="pill pill-muted">comment</span>
+              {{ snippet(item.summary, 160) }}
             </RouterLink>
           </td>
-          <td class="col-tool">{{ lead.current_tool || '—' }}</td>
+          <td class="col-tool">{{ item.current_tool || '—' }}</td>
           <td class="col-cat">
-            <span class="pill" :class="`cat-${lead.category}`">{{ CATEGORY_LABELS[lead.category] || lead.category }}</span>
+            <span class="pill" :class="`cat-${item.category}`">{{ CATEGORY_LABELS[item.category] || item.category }}</span>
           </td>
-          <td class="col-score"><span class="score" :class="scoreClass(lead.fit_score)">{{ lead.fit_score }}</span></td>
-          <td class="col-status"><span class="pill" :class="`status-${lead.status}`">{{ lead.status }}</span></td>
+          <td class="col-score"><span class="score" :class="scoreClass(item.relevance)">{{ item.relevance }}</span></td>
         </tr>
         <tr v-if="!loading && result.items.length === 0">
-          <td colspan="7" class="empty muted">No leads match these filters.</td>
+          <td colspan="6" class="empty muted">No summaries match these filters.</td>
         </tr>
       </tbody>
     </table>

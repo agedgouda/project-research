@@ -24,8 +24,8 @@ pub enum Outcome {
     NotRelevant,
     /// The model declined to classify it.
     Refused,
-    /// Saved as a lead.
-    Lead,
+    /// Saved as a summary.
+    Summary,
 }
 
 impl Outcome {
@@ -36,7 +36,7 @@ impl Outcome {
             Self::Classifying => "classifying",
             Self::NotRelevant => "not_relevant",
             Self::Refused => "refused",
-            Self::Lead => "lead",
+            Self::Summary => "summary",
         }
     }
 }

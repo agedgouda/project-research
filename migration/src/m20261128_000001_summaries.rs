@@ -1,3 +1,9 @@
+//! Anonymous summaries of public content, for market research.
+//!
+//! Each row describes a piece of content, never a person: no usernames,
+//! links, ids, titles or text from the source, and no contact or follow-up
+//! fields. `posted_at` is rounded down to the hour.
+
 use loco_rs::schema::*;
 use sea_orm_migration::prelude::*;
 
@@ -9,27 +15,20 @@ impl MigrationTrait for Migration {
     async fn up(&self, m: &SchemaManager) -> Result<(), DbErr> {
         create_table(
             m,
-            "leads",
+            "summaries",
             &[
                 ("id", ColType::PkAuto),
-                ("reddit_id", ColType::StringUniq),
+                ("source", ColType::String),
+                ("community", ColType::String),
                 ("kind", ColType::String),
-                ("subreddit", ColType::String),
-                ("title", ColType::TextNull),
-                ("body", ColType::Text),
-                ("permalink", ColType::String),
-                ("author", ColType::String),
-                ("fetched_at", ColType::TimestampWithTimeZone),
+                ("posted_at", ColType::TimestampWithTimeZone),
                 ("category", ColType::String),
                 ("current_tool", ColType::StringNull),
                 ("pain_points", ColType::Json),
-                ("work_type", ColType::String),
-                ("team_size", ColType::StringNull),
-                ("fit_score", ColType::BigInteger),
+                ("segment", ColType::String),
+                ("team_size", ColType::String),
+                ("relevance", ColType::BigInteger),
                 ("summary", ColType::Text),
-                ("suggested_angle", ColType::Text),
-                ("status", ColType::String),
-                ("notes", ColType::TextNull),
             ],
             &[],
         )
@@ -37,6 +36,6 @@ impl MigrationTrait for Migration {
     }
 
     async fn down(&self, m: &SchemaManager) -> Result<(), DbErr> {
-        drop_table(m, "leads").await
+        drop_table(m, "summaries").await
     }
 }

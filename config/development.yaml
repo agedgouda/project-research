@@ -41,7 +41,7 @@ workers:
   mode: BackgroundAsync
 
 database:
-  uri: <%= get_env(name="DATABASE_URL", default="sqlite://project_hell_development.sqlite?mode=rwc") %>
+  uri: <%= get_env(name="DATABASE_URL", default="sqlite://research_development.sqlite?mode=rwc") %>
   enable_logging: <%= get_env(name="DB_LOGGING", default="false") %>
   connect_timeout: <%= get_env(name="DB_CONNECT_TIMEOUT", default="500") %>
   idle_timeout: <%= get_env(name="DB_IDLE_TIMEOUT", default="500") %>
@@ -61,12 +61,12 @@ auth:
     secure: false
 
 # The fetch job. `cargo loco start --all` runs it on this schedule;
-# `cargo loco task fetch_leads` runs it once by hand.
+# `cargo loco task fetch_summaries` runs it once by hand.
 scheduler:
   output: stdout
   jobs:
-    fetch_leads:
-      run: "fetch_leads"
+    fetch_summaries:
+      run: "fetch_summaries"
       schedule: "0 */<%= get_env(name="FETCH_INTERVAL_MINUTES", default="20") %> * * * *"
 
 settings:
@@ -75,17 +75,11 @@ settings:
     client_secret: '<%= get_env(name="REDDIT_CLIENT_SECRET", default="") %>'
     username: '<%= get_env(name="REDDIT_USERNAME", default="") %>'
     password: '<%= get_env(name="REDDIT_PASSWORD", default="") %>'
-    user_agent: '<%= get_env(name="REDDIT_USER_AGENT", default="server:project-research:v0.1.0 (read-only lead research)") %>'
+    user_agent: '<%= get_env(name="REDDIT_USER_AGENT", default="server:project-research:v0.1.0 (read-only content research)") %>'
   anthropic:
     api_key: '<%= get_env(name="ANTHROPIC_API_KEY", default="") %>'
     model: '<%= get_env(name="ANTHROPIC_MODEL", default="claude-haiku-5-5") %>'
     effort: low
-    product_pitch: >-
-      ProjectHQ (about.projecthq.com) is a deliberately simple project
-      management tool for independent project managers and small teams at
-      agencies and small companies. It focuses on the essentials so a team
-      can get organized quickly without a long setup or a steep learning
-      curve.
   # Reddit item ids are stored only as an HMAC hash with this key, so stored
   # rows cannot be traced back to a post. Changing it re-processes items once.
   privacy:

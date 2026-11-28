@@ -1,5 +1,5 @@
 use loco_rs::testing::prelude::*;
-use project_hell::{app::App, models::_entities::leads};
+use project_research::{app::App, models::_entities::summaries};
 use sea_orm::EntityTrait;
 use serial_test::serial;
 
@@ -11,7 +11,7 @@ macro_rules! configure_insta {
     };
 }
 
-/// The `Leads` entity matches the table its migration created.
+/// The `Summaries` entity matches the table its migration created.
 ///
 /// Selecting every column is the cheapest assertion that says something true:
 /// it fails if the migration and the entity disagree — a renamed column, a
@@ -19,7 +19,7 @@ macro_rules! configure_insta {
 /// most common way a generated model breaks. Extend it as the model grows.
 #[tokio::test]
 #[serial]
-async fn can_query_leads() {
+async fn can_query_summaries() {
     configure_insta!();
 
     let boot = boot_test::<App>().await.unwrap();
@@ -28,10 +28,10 @@ async fn can_query_leads() {
     // The query is the assertion. Bind the result and compare it once you have
     // seed data to compare against, e.g.:
     //
-    // let items = leads::Entity::find().all(&boot.app_context.db).await.unwrap();
+    // let items = summaries::Entity::find().all(&boot.app_context.db).await.unwrap();
     // assert_debug_snapshot!(items);
-    leads::Entity::find()
+    summaries::Entity::find()
         .all(&boot.app_context.db)
         .await
-        .expect("`leads` should be queryable — entity and migration must agree");
+        .expect("`summaries` should be queryable — entity and migration must agree");
 }

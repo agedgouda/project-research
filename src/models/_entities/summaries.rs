@@ -4,30 +4,24 @@ use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, Serialize, Deserialize)]
-#[sea_orm(table_name = "leads")]
+#[sea_orm(table_name = "summaries")]
 pub struct Model {
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
     #[sea_orm(primary_key)]
     pub id: i64,
-    #[sea_orm(unique)]
-    pub item_hash: String,
+    pub source: String,
+    pub community: String,
     pub kind: String,
-    pub subreddit: String,
-    pub fetched_at: DateTimeWithTimeZone,
+    pub posted_at: DateTimeWithTimeZone,
     pub category: String,
     pub current_tool: Option<String>,
     pub pain_points: Json,
-    pub work_type: String,
-    pub team_size: Option<String>,
-    pub fit_score: i64,
+    pub segment: String,
+    pub team_size: String,
+    pub relevance: i64,
     #[sea_orm(column_type = "Text")]
     pub summary: String,
-    #[sea_orm(column_type = "Text")]
-    pub suggested_angle: String,
-    pub status: String,
-    #[sea_orm(column_type = "Text", nullable)]
-    pub notes: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

@@ -47,9 +47,9 @@ export const api = {
   },
   login: (password) => request('POST', '/auth/login', { password }),
   logout: () => request('POST', '/auth/logout'),
-  listLeads: (params) => request('GET', `/internal/leads${query(params)}`),
-  getLead: (id) => request('GET', `/internal/leads/${id}`),
-  updateLead: (id, patch) => request('PATCH', `/internal/leads/${id}`, patch),
+  listSummaries: (params) => request('GET', `/internal/summaries${query(params)}`),
+  getSummary: (id) => request('GET', `/internal/summaries/${id}`),
   meta: () => request('GET', '/internal/meta'),
+  trends: (params) => request('GET', `/internal/trends${query(params)}`),
   runFetch: () => request('POST', '/internal/fetch'),
 }

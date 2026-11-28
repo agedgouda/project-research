@@ -1,4 +1,4 @@
-//! Runs a lead fetch in the background (the "Fetch now" button).
+//! Runs a content fetch in the background (the "Fetch now" button).
 
 use loco_rs::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,7 @@ impl BackgroundWorker<WorkerArgs> for Worker {
     /// This name is used when enqueueing jobs and identifying the worker in logs.
     /// The implementation returns the struct name as a string.
     fn class_name() -> String {
-        "FetchLeads".to_string()
+        "FetchSummaries".to_string()
     }
 
     /// Returns tags associated with this worker.

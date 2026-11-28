@@ -1,3 +1,3 @@
-mod leads;
+mod summaries;
 
 mod seen_items;

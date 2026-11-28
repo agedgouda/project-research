@@ -55,6 +55,11 @@ pub struct RedditItem {
 }
 
 impl RedditItem {
+    /// The `source` value stored for content from Reddit.
+    pub const SOURCE: &'static str = "reddit";
+}
+
+impl RedditItem {
     /// The text the keyword filter and classifier look at.
     #[must_use]
     pub fn searchable_text(&self) -> String {

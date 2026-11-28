@@ -29,7 +29,7 @@ async function submit() {
 <template>
   <div class="login">
     <form class="card login-card" @submit.prevent="submit">
-      <h1>ProjectHQ Leads</h1>
+      <h1>Research Project</h1>
       <label for="password">Password</label>
       <input id="password" v-model="password" type="password" autocomplete="current-password" autofocus required />
       <p v-if="error" class="error">{{ error }}</p>

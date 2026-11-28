@@ -1,6 +1,6 @@
 use loco_rs::cli;
 use migration::Migrator;
-use project_hell::app::App;
+use project_research::app::App;
 
 #[tokio::main]
 async fn main() -> loco_rs::Result<()> {
