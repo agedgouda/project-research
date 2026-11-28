@@ -33,7 +33,7 @@ async function logout() {
 </script>
 
 <template>
-  <header v-if="route.name !== 'login'" class="topbar">
+  <header v-if="!route.meta.public" class="topbar">
     <div class="topbar-nav">
       <RouterLink to="/" class="brand"><span> Research Project</span></RouterLink>
     </div>
