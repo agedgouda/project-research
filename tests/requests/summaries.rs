@@ -166,8 +166,8 @@ async fn lists_and_searches_summaries() {
             .await;
         assert_eq!(res.json::<Value>()["deleted"], 0);
 
-        let place = format!("{path}/category");
-        let body = json!({ "category": "no_tool" });
+        let place = format!("{path}/categories");
+        let body = json!({ "categories": ["no_tool", "too_complex"] });
         let res = request.put(&place).json(&body).await;
         assert_eq!(res.status_code(), 401);
         let res = request
@@ -176,11 +176,13 @@ async fn lists_and_searches_summaries() {
             .json(&body)
             .await;
         assert_eq!(res.status_code(), 200);
-        assert_eq!(res.json::<Value>()["category"], "no_tool");
+        let moved: Value = res.json();
+        assert_eq!(moved["category"], "no_tool");
+        assert_eq!(moved["categories"], json!(["no_tool", "too_complex"]));
         let res = request
             .put(&place)
             .add_cookie(cookie.clone())
-            .json(&json!({ "category": "nope" }))
+            .json(&json!({ "categories": ["nope"] }))
             .await;
         assert_eq!(res.status_code(), 400, "not one of the topic's categories");
 

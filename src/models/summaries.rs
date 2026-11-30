@@ -27,7 +27,7 @@ pub struct SummaryFilter {
     /// Relevance at least this (1-10).
     #[serde(default, deserialize_with = "empty_as_none")]
     pub min_relevance: Option<i64>,
-    /// A category key of the topic, or `other`.
+    /// A category key of the topic, main or not, or `other`.
     #[serde(default, deserialize_with = "empty_as_none")]
     pub category: Option<String>,
     /// The site, e.g. `reddit`.
@@ -87,6 +87,17 @@ pub fn parse_bound(raw: &str, end_of_day: bool) -> Result<DateTime<Utc>> {
     Ok(date.and_time(NaiveTime::MIN).and_utc())
 }
 
+/// Summaries filed under `category`, as the main one or another.
+fn in_category(category: &str) -> Condition {
+    // The keys are stored as a JSON list, so a quoted key is a whole entry.
+    let listed = Func::cust("instr")
+        .arg(Expr::col((Entity, Column::MoreCategories)))
+        .arg(format!("\"{category}\""));
+    Condition::any()
+        .add(Column::Category.eq(category))
+        .add(ExprTrait::gt(listed, 0))
+}
+
 impl SummaryFilter {
     /// # Errors
     /// `Error::BadRequest` for unparsable dates.
@@ -99,7 +110,7 @@ impl SummaryFilter {
             cond = cond.add(Column::TopicId.eq(topic_id));
         }
         if let Some(category) = &self.category {
-            cond = cond.add(Column::Category.eq(category.as_str()));
+            cond = cond.add(in_category(category));
         }
         if let Some(source) = &self.source {
             cond = cond.add(Column::Source.eq(source.as_str()));
@@ -189,24 +200,37 @@ impl Model {
         Ok(res.rows_affected)
     }
 
-    /// Files a summary under a category picked by a person. A rebuild leaves
-    /// it there while the category is in use.
+    /// Files a summary under the categories a person picked, the main one
+    /// first; none means "other". A rebuild leaves it in those that are still
+    /// in use.
     ///
     /// # Errors
     /// `ModelError::EntityNotFound` when there is no such summary,
-    /// `ModelError::Message` when its topic does not use the category, or on
-    /// database errors.
-    pub async fn place(db: &DatabaseConnection, id: i64, category: &str) -> ModelResult<Self> {
+    /// `ModelError::Message` when its topic does not use a category (one the
+    /// summary is already in may stay), or on database errors.
+    pub async fn place(
+        db: &DatabaseConnection,
+        id: i64,
+        categories: &[String],
+    ) -> ModelResult<Self> {
         let summary = Self::find_by_id(db, id).await?;
-        if category != OTHER
-            && !topic_categories::Model::is_active(db, summary.topic_id, category).await?
-        {
-            return Err(ModelError::Message(
-                "pick a category that is in use".to_string(),
-            ));
+        let current = summary.categories();
+        let mut keys: Vec<String> = Vec::new();
+        for key in categories.iter().filter(|k| *k != OTHER) {
+            if keys.contains(key) {
+                continue;
+            }
+            if !current.contains(key)
+                && !topic_categories::Model::is_active(db, summary.topic_id, key).await?
+            {
+                return Err(ModelError::Message(
+                    "pick categories that are in use".to_string(),
+                ));
+            }
+            keys.push(key.clone());
         }
         let mut row = summary.into_active_model();
-        row.category = ActiveValue::Set(category.to_string());
+        row.set_categories(&keys);
         row.category_locked = ActiveValue::Set(true);
         Ok(row.update(db).await?)
     }
@@ -310,6 +334,7 @@ impl Model {
             posted_at: ActiveValue::Set(coarse_time(item.posted_at).into()),
             topic_id: ActiveValue::Set(topic_id),
             category: ActiveValue::Set(c.category.clone()),
+            more_categories: ActiveValue::Set(serde_json::json!(c.more_categories)),
             theme: ActiveValue::Set(c.theme.clone()),
             current_tool: ActiveValue::Set(c.current_tool.clone()),
             pain_points: ActiveValue::Set(pain_points),
@@ -324,10 +349,31 @@ impl Model {
         Ok(summary)
     }
 
+    /// Every category the summary is filed under, the main one first; only
+    /// `other` when there is none.
+    #[must_use]
+    pub fn categories(&self) -> Vec<String> {
+        let more: Vec<String> =
+            serde_json::from_value(self.more_categories.clone()).unwrap_or_default();
+        std::iter::once(self.category.clone()).chain(more).collect()
+    }
+
     /// The stored pain points, decoded.
     #[must_use]
     pub fn pain_points(&self) -> Vec<String> {
         serde_json::from_value(self.pain_points.clone()).unwrap_or_default()
+    }
+}
+
+impl ActiveModel {
+    /// Files the summary under `keys`, the main one first; `other` when there
+    /// are none.
+    pub fn set_categories(&mut self, keys: &[String]) {
+        let (main, more) = keys
+            .split_first()
+            .map_or((OTHER, &[][..]), |(main, more)| (main.as_str(), more));
+        self.category = ActiveValue::Set(main.to_string());
+        self.more_categories = ActiveValue::Set(serde_json::json!(more));
     }
 }
 
@@ -336,7 +382,7 @@ impl Model {
 pub struct WeekCount {
     /// The Monday (UTC) the week starts on.
     pub week_start: NaiveDate,
-    /// Summaries per category key.
+    /// Summaries per category key. One may count under several.
     pub counts: BTreeMap<String, u64>,
     pub total: u64,
     /// Average relevance that week; `None` for a week with no summaries.
@@ -382,6 +428,18 @@ pub struct CommunityCount {
     pub community: String,
     pub count: u64,
 }
+
+/// Posted at, main category, other categories, tool, source, community and
+/// relevance.
+type TrendRow = (
+    DateTimeWithTimeZone,
+    String,
+    serde_json::Value,
+    Option<String>,
+    String,
+    String,
+    i64,
+);
 
 /// How many entries the tool and community lists keep.
 const TOP_N: usize = 8;
@@ -460,17 +518,11 @@ impl Model {
             .and_utc()
             .into();
 
-        let rows: Vec<(
-            DateTimeWithTimeZone,
-            String,
-            Option<String>,
-            String,
-            String,
-            i64,
-        )> = Entity::find()
+        let rows: Vec<TrendRow> = Entity::find()
             .select_only()
             .column(Column::PostedAt)
             .column(Column::Category)
+            .column(Column::MoreCategories)
             .column(Column::CurrentTool)
             .column(Column::Source)
             .column(Column::Community)
@@ -497,14 +549,19 @@ impl Model {
             .collect();
         let mut totals: BTreeMap<String, u64> = BTreeMap::new();
         let mut relevance_sum = 0_i64;
-        for (posted_at, category, _, _, _, relevance) in &rows {
+        let mut total = 0_u64;
+        for (posted_at, category, more, _, _, _, relevance) in &rows {
             let week = monday_of(posted_at.with_timezone(&Utc).date_naive());
             let Some((bucket, sum)) = buckets.iter_mut().find(|(b, _)| b.week_start == week) else {
                 continue;
             };
-            *bucket.counts.entry(category.clone()).or_default() += 1;
+            let more: Vec<String> = serde_json::from_value(more.clone()).unwrap_or_default();
+            for key in std::iter::once(category).chain(&more) {
+                *bucket.counts.entry(key.clone()).or_default() += 1;
+                *totals.entry(key.clone()).or_default() += 1;
+            }
             bucket.total += 1;
-            *totals.entry(category.clone()).or_default() += 1;
+            total += 1;
             *sum += relevance;
             relevance_sum += relevance;
         }
@@ -516,7 +573,6 @@ impl Model {
                 b
             })
             .collect();
-        let total = totals.values().sum();
 
         let mut categories: Vec<TrendCategory> = topic_categories::Model::all_for(db, topic_id)
             .await?
@@ -542,8 +598,8 @@ impl Model {
             categories,
             avg_relevance: average(relevance_sum, total),
             weeks,
-            tools: top_counts(rows.iter().filter_map(|r| r.2.as_deref())),
-            communities: top_communities(rows.iter().map(|r| (r.3.as_str(), r.4.as_str()))),
+            tools: top_counts(rows.iter().filter_map(|r| r.3.as_deref())),
+            communities: top_communities(rows.iter().map(|r| (r.4.as_str(), r.5.as_str()))),
         })
     }
 }

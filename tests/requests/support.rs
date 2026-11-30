@@ -109,6 +109,7 @@ pub async fn create_summary(ctx: &AppContext, spec: SummarySpec<'_>) -> summarie
     };
     let classification = Classification {
         category: spec.category.to_string(),
+        more_categories: vec![],
         theme: format!("{} theme", spec.label),
         current_tool: Some("Asana".to_string()),
         pain_points: vec!["too many settings".to_string(), "ask u/jane_pm".to_string()],

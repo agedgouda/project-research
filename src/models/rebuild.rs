@@ -122,15 +122,18 @@ fn theme_line(s: &summaries::Model) -> String {
 
 /// Whether a person placed the summary somewhere the rebuild will not drop.
 fn stays_put(s: &summaries::Model, own: &[topic_categories::Model]) -> bool {
-    s.category_locked && (s.category == OTHER || own.iter().any(|c| c.key == s.category))
+    s.category_locked
+        && s.categories()
+            .iter()
+            .any(|k| k == OTHER || own.iter().any(|c| c.key == *k))
 }
 
 async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<Status> {
     let topic = topics::Model::find_by_id(&ctx.db, topic_id).await?;
     let ai = Ai::new(&Settings::from_context(ctx)?)?;
-    let rule = prompts::Model::current(&ctx.db, topic.id, &topic.name)
-        .await?
-        .get(prompts::CATEGORY_RULE);
+    let prompts = prompts::Model::current(&ctx.db, topic.id, &topic.name).await?;
+    let rule = prompts.get(prompts::CATEGORY_RULE);
+    let sorting_rule = prompts.sorting_rule();
     let saved = summaries::Entity::find()
         .filter(summaries::Column::TopicId.eq(topic.id))
         .order_by_desc(summaries::Column::Id)
@@ -187,10 +190,10 @@ async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<Status> {
         .map(|p| (p.name.as_str(), p.definition.as_str()))
         .collect();
     let to_sort: Vec<&summaries::Model> = saved.iter().filter(|s| !stays_put(s, &own)).collect();
-    let mut sorted: Vec<(i64, Option<usize>)> = Vec::with_capacity(to_sort.len());
+    let mut sorted: Vec<(i64, Vec<usize>)> = Vec::with_capacity(to_sort.len());
     for batch in to_sort.chunks(BATCH) {
         let texts: Vec<String> = batch.iter().map(|s| describe(s)).collect();
-        let picks = classifier::sort_summaries(&ai, &topic.name, &rule, &choices, &texts)
+        let picks = classifier::sort_summaries(&ai, &topic.name, &sorting_rule, &choices, &texts)
             .await
             .map_err(failed)?;
         sorted.extend(batch.iter().map(|s| s.id).zip(picks));

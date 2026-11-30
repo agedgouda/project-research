@@ -29,7 +29,7 @@ topic keeps its own record of items it has seen.
 
 ### Categories come from the data
 
-Every summary gets a category and a short, general **theme** (e.g. "too many
+Every summary gets one main category, up to 3 more that also apply, and a short, general **theme** (e.g. "too many
 settings for a small team"). A new topic starts with no categories, so its
 summaries are filed under **Other**. After each run, for each topic:
 
@@ -53,8 +53,8 @@ fresh set from the saved summaries, which replaces the automatic categories, and
 the summaries are re-sorted. Categories you added or edited are kept. It needs at
 least 5 summaries. If any step fails, nothing changes.
 
-Each summary has a category menu. A summary you move yourself stays there in
-later rebuilds, as long as its category is still in use.
+Each summary has a categories menu. A summary you move yourself stays in those
+categories in later rebuilds, as long as they are still in use.
 
 The app only reads, through each source's official API. It never posts,
 votes or replies, and it stores no data that identifies anyone (see Privacy
@@ -122,7 +122,7 @@ The database has five tables:
 |---|---|
 | `topics` | `id`, `name`, `enabled`, `sources`, `subreddits`, `keywords`, `created_at`, `updated_at`: research settings only |
 | `topic_categories` | `id`, `topic_id`, `key`, `name`, `definition`, `origin` (initial/auto/person), `active`, `created_at`, `updated_at` |
-| `summaries` | `id`, `topic_id`, `source`, `community`, `kind` (post/comment), `posted_at` (hour), `category`, `theme`, `current_tool`, `pain_points`, `segment`, `team_size` (band), `relevance`, `summary`, `category_locked` (a person picked the category), `created_at`, `updated_at` |
+| `summaries` | `id`, `topic_id`, `source`, `community`, `kind` (post/comment), `posted_at` (hour), `category`, `theme`, `current_tool`, `pain_points`, `segment`, `team_size` (band), `relevance`, `summary`, `more_categories` (keys besides the main one), `category_locked` (a person picked the categories), `created_at`, `updated_at` |
 | `seen_items` | `id`, `topic_id`, `item_hash`, `outcome`, `created_at`, `updated_at` |
 | `prompts` | `id`, `topic_id`, `key`, `body`, `created_at`, `updated_at`: edited prompt text only, no content |
 
@@ -579,7 +579,7 @@ Lists summaries, newest first (by post time).
 |---|---|---|
 | `topic_id` | integer | Only this topic |
 | `min_relevance` | integer 1-10 | Relevance at least this |
-| `category` | string | Only this category key of the topic, or `other` |
+| `category` | string | Only summaries in this category (main or not): a key of the topic, or `other` |
 | `source` | string | Only this source, e.g. `reddit` |
 | `tool` | string | Only summaries naming this tool (whole name, any case) |
 | `community` | string | Exact community name, e.g. the subreddit `agency` |
@@ -606,6 +606,7 @@ curl -H "Authorization: Bearer $APP_API_KEY" \
       "posted_at": "2026-11-26T14:00:00+00:00",
       "created_at": "2026-11-26T14:20:02+00:00",
       "category": "too_complex",
+      "categories": ["too_complex", "low_adoption"],
       "theme": "too many views for a small team",
       "current_tool": "ClickUp",
       "pain_points": ["too many views and settings", "team won't adopt it"],
@@ -623,7 +624,8 @@ curl -H "Authorization: Bearer $APP_API_KEY" \
 
 `posted_at` is when the post or comment was made, rounded down to the hour;
 `created_at` is when this app saved the summary. `current_tool` may be
-`null`. No field identifies anyone: there is no username, link, source id,
+`null`. `category` is the main category; `categories` lists all of them, the main
+one first. No field identifies anyone: there is no username, link, source id,
 title or post text.
 
 ### `GET /api/complaints/{id}`

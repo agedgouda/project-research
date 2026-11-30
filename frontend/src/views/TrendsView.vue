@@ -168,7 +168,7 @@ const momentum = computed(() => {
 
     <section v-if="data" class="card">
       <h2>Summaries by category</h2>
-      <p class="muted small">Click one to see its summaries.</p>
+      <p class="muted small">A summary can count under several. Click one to see its summaries.</p>
       <ul class="bar-list category-bars">
         <li v-for="c in categories" :key="c.key" :title="`${c.label}: ${c.count} of ${data.total} summaries (${c.share}%)`">
           <a

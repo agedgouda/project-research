@@ -69,17 +69,18 @@ async fn rebuild_keeps_a_persons_choices() {
         name: name.to_string(),
         definition: "A definition.".to_string(),
     };
+    let keys = |list: &[&str]| list.iter().map(|k| (*k).to_string()).collect::<Vec<_>>();
     Model::add(db, topic.id, &params("No reply"), ORIGIN_PERSON)
         .await
         .unwrap();
-    summaries::Model::place(db, ids[0], "no_reply")
+    summaries::Model::place(db, ids[0], &keys(&["no_reply", "no_tool"]))
         .await
         .unwrap();
-    summaries::Model::place(db, ids[1], "other").await.unwrap();
-    summaries::Model::place(db, ids[2], "no_tool")
+    summaries::Model::place(db, ids[1], &[]).await.unwrap();
+    summaries::Model::place(db, ids[2], &keys(&["no_tool"]))
         .await
         .unwrap();
-    summaries::Model::place(db, ids[3], "nope")
+    summaries::Model::place(db, ids[3], &keys(&["nope"]))
         .await
         .expect_err("not a category");
 
@@ -94,16 +95,16 @@ async fn rebuild_keeps_a_persons_choices() {
         },
         params("Costs too much"),
     ];
-    let mut sorted: Vec<_> = ids.iter().map(|id| (*id, Some(1))).collect();
-    sorted[3].1 = Some(0);
+    let mut sorted: Vec<_> = ids.iter().map(|id| (*id, vec![1])).collect();
+    sorted[3].1 = vec![0, 1];
     Model::replace_all(db, topic.id, &set, &sorted)
         .await
         .unwrap();
 
     let active = Model::active_for(db, topic.id).await.unwrap();
-    let mut keys: Vec<&str> = active.iter().map(|c| c.key.as_str()).collect();
-    keys.sort_unstable();
-    assert_eq!(keys, ["costs_too_much", "no_reply", "too_complex"]);
+    let mut names: Vec<&str> = active.iter().map(|c| c.key.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["costs_too_much", "no_reply", "too_complex"]);
     let own = active.iter().find(|c| c.key == "no_reply").unwrap();
     assert_eq!(own.definition, "A definition.");
     assert_eq!(own.origin, ORIGIN_PERSON);
@@ -111,13 +112,13 @@ async fn rebuild_keeps_a_persons_choices() {
     let mut filed = Vec::new();
     for id in ids {
         let s = summaries::Model::find_by_id(db, id).await.unwrap();
-        filed.push((s.category, s.category_locked));
+        filed.push((s.categories().join(","), s.category_locked));
     }
     let expected = [
         ("no_reply", true),
         ("other", true),
         ("costs_too_much", false),
-        ("no_reply", false),
+        ("no_reply,costs_too_much", false),
     ]
     .map(|(c, l)| (c.to_string(), l));
     assert_eq!(filed, expected);
@@ -157,7 +158,7 @@ async fn replaces_categories_and_moves_summaries() {
     assert_eq!(keys, ["too_complex", "no_tool"], "rolled back");
 
     let set = [params("Teammates don't respond"), params("too complex")];
-    let sorted = [(ids[0], Some(0)), (ids[1], Some(1))];
+    let sorted = [(ids[0], vec![0]), (ids[1], vec![1])];
     Model::replace_all(&ctx.db, topic.id, &set, &sorted)
         .await
         .unwrap();
@@ -179,4 +180,52 @@ async fn replaces_categories_and_moves_summaries() {
         );
     }
     assert_eq!(filed, ["teammates_don_t_respond", "too_complex", "other"]);
+}
+
+/// A merge moves summaries whether the category is their main one or not,
+/// and never lists one twice.
+#[tokio::test]
+#[serial]
+async fn merges_every_category_a_summary_has() {
+    let boot = boot_test::<App>().await.unwrap();
+    let ctx = &boot.app_context;
+    let db = &ctx.db;
+    let spec = SummarySpec {
+        label: "one",
+        community: "agency",
+        category: "too_complex",
+        relevance: 6,
+        day: 12,
+    };
+    let id = create_summary(ctx, spec).await.id;
+    let topic = test_topic(ctx).await;
+    let both = ["too_complex".to_string(), "no_tool".to_string()];
+    summaries::Model::place(db, id, &both).await.unwrap();
+
+    for (category, found) in [
+        ("too_complex", 1),
+        ("no_tool", 1),
+        ("tool", 0),
+        ("other", 0),
+    ] {
+        let filter = summaries::SummaryFilter {
+            category: Some(category.to_string()),
+            ..Default::default()
+        };
+        let (_, total) = summaries::Model::search(db, &filter, 10, 0).await.unwrap();
+        assert_eq!(total, found, "{category}");
+    }
+    let until = chrono::NaiveDate::from_ymd_opt(2026, 11, 27).unwrap();
+    let trends = summaries::Model::trends(db, topic.id, 4, until)
+        .await
+        .unwrap();
+    assert_eq!(trends.total, 1, "one summary, counted under two categories");
+    let counts: Vec<u64> = trends.categories.iter().map(|c| c.count).collect();
+    assert_eq!(counts, [1, 1, 0]);
+
+    Model::merge(db, topic.id, "no_tool", "too_complex")
+        .await
+        .unwrap();
+    let s = summaries::Model::find_by_id(db, id).await.unwrap();
+    assert_eq!(s.categories(), ["too_complex"]);
 }

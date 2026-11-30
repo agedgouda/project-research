@@ -25,6 +25,7 @@ pub struct Model {
     pub summary: String,
     pub topic_id: i64,
     pub category_locked: bool,
+    pub more_categories: Json,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

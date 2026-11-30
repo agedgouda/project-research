@@ -99,10 +99,11 @@ async fn remove_many(
 
 #[derive(Debug, Deserialize)]
 pub struct PlaceParams {
-    pub category: String,
+    /// The main one first; empty means "other".
+    pub categories: Vec<String>,
 }
 
-/// The category menu on a summary.
+/// The categories menu on a summary.
 #[debug_handler]
 async fn place(
     CurrentUser(_operator): CurrentUser<String>,
@@ -110,7 +111,7 @@ async fn place(
     Path(id): Path<i64>,
     Json(params): Json<PlaceParams>,
 ) -> Result<Response> {
-    let summary = summaries::Model::place(&ctx.db, id, &params.category)
+    let summary = summaries::Model::place(&ctx.db, id, &params.categories)
         .await
         .map_err(bad_request)?;
     format::json(SummaryDetail::from(summary))
@@ -196,7 +197,7 @@ pub fn routes() -> Routes {
         .add("/summaries/bulk-delete", post(remove_many))
         .add("/summaries/{id}", get(show))
         .add("/summaries/{id}", delete(remove))
-        .add("/summaries/{id}/category", put(place))
+        .add("/summaries/{id}/categories", put(place))
         .add("/meta", get(meta))
         .add("/trends", get(trends))
         .add("/fetch", post(fetch_now))

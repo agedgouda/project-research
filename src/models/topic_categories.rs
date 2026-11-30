@@ -8,15 +8,17 @@
 //! merged category's existing summaries (a database update, no AI call), and
 //! a rebuild, which re-sorts them all.
 
+use std::collections::HashMap;
+
 use loco_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
 pub use super::_entities::topic_categories::{ActiveModel, Column, Entity, Model};
 use super::{
-    _entities::{summaries, topics},
+    _entities::topics,
     ai::Ai,
     classifier::{self, CategoryChoice},
-    prompts,
+    prompts, summaries,
 };
 pub type TopicCategories = Entity;
 
@@ -308,15 +310,28 @@ impl Model {
             ));
         }
         Self::drop_category(db, topic_id, from).await?;
-        summaries::Entity::update_many()
-            .col_expr(
-                summaries::Column::Category,
-                sea_orm::sea_query::Expr::value(into),
-            )
-            .filter(summaries::Column::TopicId.eq(topic_id))
-            .filter(summaries::Column::Category.eq(from))
-            .exec(db)
-            .await?;
+        let filter = summaries::SummaryFilter {
+            topic_id: Some(topic_id),
+            category: Some(from.to_string()),
+            ..Default::default()
+        };
+        let condition = filter
+            .condition()
+            .map_err(|e| ModelError::Message(e.to_string()))?;
+        let tx = db.begin().await?;
+        for s in summaries::Entity::find().filter(condition).all(&tx).await? {
+            let mut keys: Vec<String> = Vec::new();
+            for key in s.categories() {
+                let key = if key == from { into.to_string() } else { key };
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+            let mut row = s.into_active_model();
+            row.set_categories(&keys);
+            row.update(&tx).await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 }
@@ -324,11 +339,11 @@ impl Model {
 impl Model {
     /// Replaces the topic's automatic categories with `set` and files its
     /// summaries. Categories a person added or edited stay as they are.
-    /// `sorted` pairs a summary id with a position in `set`, or `None` for
-    /// "other"; `set` may name a person's category, to file summaries there.
+    /// `sorted` pairs a summary id with positions in `set`, the main one
+    /// first, or none for "other"; `set` may name a person's category, to file summaries there.
     /// Any other category whose name is in `set` is kept with the new
     /// definition, and the rest are dropped. A summary a person placed stays
-    /// put while its category is in use. All or nothing.
+    /// in those of its categories that are in use. All or nothing.
     ///
     /// # Errors
     /// `ModelError::Message` for invalid input, or on database errors.
@@ -336,7 +351,7 @@ impl Model {
         db: &DatabaseConnection,
         topic_id: i64,
         set: &[CategoryParams],
-        sorted: &[(i64, Option<usize>)],
+        sorted: &[(i64, Vec<usize>)],
     ) -> ModelResult<()> {
         let tx = db.begin().await?;
         // Writing first takes SQLite's write lock before anything is read.
@@ -366,9 +381,6 @@ impl Model {
             };
             keys.push(key);
         }
-        // A summary a person placed stays if its category is still in use.
-        // Anything else not in `sorted` (saved while the AI was working) goes
-        // to "other" rather than staying in a dropped category.
         let in_use: Vec<String> = Entity::find()
             .filter(Column::TopicId.eq(topic_id))
             .filter(Column::Active.eq(true))
@@ -376,43 +388,41 @@ impl Model {
             .await?
             .into_iter()
             .map(|c| c.key)
-            .chain([OTHER.to_string()])
             .collect();
-        summaries::Entity::update_many()
-            .col_expr(
-                summaries::Column::Category,
-                sea_orm::sea_query::Expr::value(OTHER),
-            )
-            .col_expr(
-                summaries::Column::CategoryLocked,
-                sea_orm::sea_query::Expr::value(false),
-            )
+        let picks: HashMap<i64, &Vec<usize>> = sorted.iter().map(|(id, p)| (*id, p)).collect();
+        let rows = summaries::Entity::find()
             .filter(summaries::Column::TopicId.eq(topic_id))
-            .filter(
-                Condition::any()
-                    .add(summaries::Column::CategoryLocked.eq(false))
-                    .add(summaries::Column::Category.is_not_in(in_use)),
-            )
-            .exec(&tx)
+            .all(&tx)
             .await?;
-        for (i, key) in keys.iter().enumerate() {
-            let ids: Vec<i64> = sorted
-                .iter()
-                .filter(|(_, pick)| *pick == Some(i))
-                .map(|(id, _)| *id)
-                .collect();
-            for chunk in ids.chunks(500) {
-                summaries::Entity::update_many()
-                    .col_expr(
-                        summaries::Column::Category,
-                        sea_orm::sea_query::Expr::value(key.as_str()),
-                    )
-                    .filter(summaries::Column::TopicId.eq(topic_id))
-                    .filter(summaries::Column::CategoryLocked.eq(false))
-                    .filter(summaries::Column::Id.is_in(chunk.iter().copied()))
-                    .exec(&tx)
-                    .await?;
+        for s in rows {
+            let before = s.categories();
+            // A summary a person placed stays where it can. Any other one that
+            // is not in `sorted` (saved while the AI was working) goes to
+            // "other" rather than staying in a dropped category.
+            let mut kept: Vec<String> = Vec::new();
+            if s.category_locked {
+                kept = before
+                    .iter()
+                    .filter(|k| in_use.contains(*k))
+                    .cloned()
+                    .collect();
             }
+            let locked = s.category_locked && (s.category == OTHER || !kept.is_empty());
+            let after = if locked {
+                kept
+            } else {
+                picks
+                    .get(&s.id)
+                    .map(|p| p.iter().filter_map(|i| keys.get(*i).cloned()).collect())
+                    .unwrap_or_default()
+            };
+            if after == before && locked == s.category_locked {
+                continue;
+            }
+            let mut row = s.into_active_model();
+            row.set_categories(&after);
+            row.category_locked = ActiveValue::Set(locked);
+            row.update(&tx).await?;
         }
         tx.commit().await?;
         Ok(())

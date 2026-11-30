@@ -26,7 +26,10 @@ pub struct SummaryItem {
     pub kind: String,
     /// When the content was posted, rounded down to the hour.
     pub posted_at: Timestamp,
+    /// The main category.
     pub category: String,
+    /// Every category, the main one first.
+    pub categories: Vec<String>,
     pub current_tool: Option<String>,
     pub segment: String,
     #[ts(type = "number")]
@@ -36,6 +39,7 @@ pub struct SummaryItem {
 
 impl From<summaries::Model> for SummaryItem {
     fn from(m: summaries::Model) -> Self {
+        let categories = m.categories();
         Self {
             id: m.id,
             topic_id: m.topic_id,
@@ -44,6 +48,7 @@ impl From<summaries::Model> for SummaryItem {
             kind: m.kind,
             posted_at: m.posted_at,
             category: m.category,
+            categories,
             current_tool: m.current_tool,
             segment: m.segment,
             relevance: m.relevance,
@@ -69,7 +74,10 @@ pub struct SummaryDetail {
     pub posted_at: Timestamp,
     /// When this app saved the summary.
     pub created_at: Timestamp,
+    /// The main category.
     pub category: String,
+    /// Every category, the main one first.
+    pub categories: Vec<String>,
     /// A short, general phrase for the main problem or need.
     pub theme: String,
     pub current_tool: Option<String>,
@@ -84,6 +92,7 @@ pub struct SummaryDetail {
 
 impl From<summaries::Model> for SummaryDetail {
     fn from(m: summaries::Model) -> Self {
+        let categories = m.categories();
         let pain_points = m.pain_points();
         Self {
             id: m.id,
@@ -94,6 +103,7 @@ impl From<summaries::Model> for SummaryDetail {
             posted_at: m.posted_at,
             created_at: m.created_at,
             category: m.category,
+            categories,
             theme: m.theme,
             current_tool: m.current_tool,
             pain_points,

@@ -72,17 +72,17 @@ onMounted(async () => {
       <dl class="facts">
         <dt>Topic</dt>
         <dd>{{ topic ? topic.name : '—' }}</dd>
-        <dt>Category</dt>
+        <dt>Categories</dt>
         <dd>
           <CategorySelect
             v-if="topic"
             :id="item.id"
-            :category="item.category"
+            :categories="item.categories"
             :topic="topic"
-            @moved="item.category = $event"
+            @moved="item.categories = $event"
             @failed="error = $event"
           />
-          <template v-else>{{ categoryLabel(topic, item.category) }}</template>
+          <template v-else>{{ item.categories.map((key) => categoryLabel(topic, key)).join(', ') }}</template>
         </dd>
         <dt>Theme</dt>
         <dd>{{ item.theme || '—' }}</dd>

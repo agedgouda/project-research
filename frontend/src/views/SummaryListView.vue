@@ -296,7 +296,7 @@ onMounted(async () => {
           <td class="col-cat">
             <CategorySelect
               :id="item.id"
-              :category="item.category"
+              :categories="item.categories"
               :topic="topic"
               @moved="load"
               @failed="error = $event"

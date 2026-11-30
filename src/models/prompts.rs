@@ -29,6 +29,7 @@ pub const CATEGORY_RULE: &str = "category_rule";
 /// The output fields, in the order they appear in the schema.
 pub const FIELDS: &[&str] = &[
     "category",
+    "more_categories",
     "theme",
     "current_tool",
     "pain_points",
@@ -87,6 +88,12 @@ mentions other subjects or tools.",
         label: "Category",
         help: "The topic's categories and their descriptions (edited on the Settings tab) are added after this text, with other and not_relevant.",
         default: "Pick the category below that fits best. Use other when none fits, and not_relevant when the content is not about the topic.",
+    },
+    PromptDef {
+        key: "field.more_categories",
+        label: "More categories",
+        help: "Lets one item count under several categories. At most 3 besides the main one are kept. Also used when categories are rebuilt.",
+        default: "Every other category that also clearly applies, besides the main one, e.g. when the content describes several separate problems. Empty when only one applies.",
     },
     PromptDef {
         key: "field.theme",
@@ -163,6 +170,17 @@ impl PromptSet {
             .or_else(|| def(key).map(|d| d.default))
             .unwrap_or("")
             .replace("{topic}", &self.topic)
+    }
+
+    /// How a rebuild sorts summaries: what categories are based on, and when
+    /// more than one applies.
+    #[must_use]
+    pub fn sorting_rule(&self) -> String {
+        format!(
+            "{}\n\nMore than one category: {}",
+            self.get(CATEGORY_RULE),
+            self.field("more_categories")
+        )
     }
 
     #[must_use]
