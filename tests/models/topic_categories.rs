@@ -4,7 +4,7 @@ use project_research::{
     models::{
         _entities::topic_categories,
         summaries,
-        topic_categories::{CategoryParams, Model},
+        topic_categories::{CategoryParams, Model, ORIGIN_PERSON},
     },
 };
 use sea_orm::EntityTrait;
@@ -43,6 +43,84 @@ async fn can_query_topic_categories() {
         .all(&boot.app_context.db)
         .await
         .expect("`topic_categories` should be queryable — entity and migration must agree");
+}
+
+/// A rebuild keeps the categories a person added or edited, and the summaries
+/// a person placed in a category that is still in use.
+#[tokio::test]
+#[serial]
+async fn rebuild_keeps_a_persons_choices() {
+    let boot = boot_test::<App>().await.unwrap();
+    let ctx = &boot.app_context;
+    let db = &ctx.db;
+    let mut ids = Vec::new();
+    for label in ["one", "two", "three", "four"] {
+        let spec = SummarySpec {
+            label,
+            community: "agency",
+            category: "no_tool",
+            relevance: 6,
+            day: 12,
+        };
+        ids.push(create_summary(ctx, spec).await.id);
+    }
+    let topic = test_topic(ctx).await;
+    let params = |name: &str| CategoryParams {
+        name: name.to_string(),
+        definition: "A definition.".to_string(),
+    };
+    Model::add(db, topic.id, &params("No reply"), ORIGIN_PERSON)
+        .await
+        .unwrap();
+    summaries::Model::place(db, ids[0], "no_reply")
+        .await
+        .unwrap();
+    summaries::Model::place(db, ids[1], "other").await.unwrap();
+    summaries::Model::place(db, ids[2], "no_tool")
+        .await
+        .unwrap();
+    summaries::Model::place(db, ids[3], "nope")
+        .await
+        .expect_err("not a category");
+
+    // "too_complex" is edited, so it is kept; "no_tool" is replaced.
+    Model::edit(db, topic.id, "too_complex", &params("Too complex"))
+        .await
+        .unwrap();
+    let set = [
+        CategoryParams {
+            name: "No reply".to_string(),
+            definition: "Ignored: it is the person's own.".to_string(),
+        },
+        params("Costs too much"),
+    ];
+    let mut sorted: Vec<_> = ids.iter().map(|id| (*id, Some(1))).collect();
+    sorted[3].1 = Some(0);
+    Model::replace_all(db, topic.id, &set, &sorted)
+        .await
+        .unwrap();
+
+    let active = Model::active_for(db, topic.id).await.unwrap();
+    let mut keys: Vec<&str> = active.iter().map(|c| c.key.as_str()).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["costs_too_much", "no_reply", "too_complex"]);
+    let own = active.iter().find(|c| c.key == "no_reply").unwrap();
+    assert_eq!(own.definition, "A definition.");
+    assert_eq!(own.origin, ORIGIN_PERSON);
+
+    let mut filed = Vec::new();
+    for id in ids {
+        let s = summaries::Model::find_by_id(db, id).await.unwrap();
+        filed.push((s.category, s.category_locked));
+    }
+    let expected = [
+        ("no_reply", true),
+        ("other", true),
+        ("costs_too_much", false),
+        ("no_reply", false),
+    ]
+    .map(|(c, l)| (c.to_string(), l));
+    assert_eq!(filed, expected);
 }
 
 /// A rebuild keeps a category whose name comes back, drops the rest, and

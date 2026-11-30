@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api.js'
+import CategorySelect from './CategorySelect.vue'
 import DeleteSummaryButton from './DeleteSummaryButton.vue'
 import {
   categoryLabel,
@@ -18,7 +19,7 @@ const props = defineProps({ id: { type: String, required: true } })
 
 const router = useRouter()
 
-// A summary of content; it can be deleted but not edited. Nothing here identifies a person.
+// A summary of content; it can be moved to another category or deleted, but not edited. Nothing here identifies a person.
 const item = ref(null)
 const topic = ref(null)
 const error = ref('')
@@ -72,7 +73,17 @@ onMounted(async () => {
         <dt>Topic</dt>
         <dd>{{ topic ? topic.name : '—' }}</dd>
         <dt>Category</dt>
-        <dd>{{ categoryLabel(topic, item.category) }}</dd>
+        <dd>
+          <CategorySelect
+            v-if="topic"
+            :id="item.id"
+            :category="item.category"
+            :topic="topic"
+            @moved="item.category = $event"
+            @failed="error = $event"
+          />
+          <template v-else>{{ categoryLabel(topic, item.category) }}</template>
+        </dd>
         <dt>Theme</dt>
         <dd>{{ item.theme || '—' }}</dd>
         <dt>Tool</dt>

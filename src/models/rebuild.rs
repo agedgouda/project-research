@@ -1,6 +1,7 @@
 //! Rebuilds a topic's categories from its saved summaries (the "Rebuild
-//! categories" button): proposes a fresh set, re-sorts every summary into it
-//! and replaces the old set. Only the saved, anonymous summaries are used;
+//! categories" button): proposes a fresh set, re-sorts the summaries and
+//! replaces the automatic categories. Categories a person added or edited, and
+//! summaries a person placed, are kept. Only the saved, anonymous summaries are used;
 //! the original content is not kept.
 //!
 //! Every AI answer is collected before anything is written, and the write is
@@ -16,10 +17,13 @@ use serde::Serialize;
 
 use super::{
     ai::Ai,
-    classifier, prompts,
+    classifier::{self, CategoryChoice},
+    prompts,
     settings::Settings,
     summaries,
-    topic_categories::{self, CategoryParams, FIRST_SET, MAX_THEMES},
+    topic_categories::{
+        self, CategoryParams, FIRST_SET, LATER_SET, MAX_THEMES, ORIGIN_PERSON, OTHER,
+    },
     topics,
 };
 
@@ -33,8 +37,15 @@ const BATCH: usize = 20;
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Status {
     Running,
-    Done { categories: usize, summaries: usize },
-    Failed { message: String },
+    /// New categories made, the person's own kept, and summaries re-sorted.
+    Done {
+        categories: usize,
+        kept: usize,
+        summaries: usize,
+    },
+    Failed {
+        message: String,
+    },
 }
 
 /// The status of each topic's latest rebuild since the app started. Lives in
@@ -71,12 +82,9 @@ impl Rebuilds {
 /// Rebuilds the topic's categories and records how it went.
 pub async fn run(ctx: &AppContext, topic_id: i64) {
     let status = match rebuild(ctx, topic_id).await {
-        Ok((categories, summaries)) => {
-            tracing::info!(topic_id, categories, summaries, "categories rebuilt");
-            Status::Done {
-                categories,
-                summaries,
-            }
+        Ok(done) => {
+            tracing::info!(topic_id, result = ?done, "categories rebuilt");
+            done
         }
         Err(err) => {
             tracing::error!(topic_id, error = %err, "category rebuild failed; nothing was changed");
@@ -112,7 +120,12 @@ fn theme_line(s: &summaries::Model) -> String {
     }
 }
 
-async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<(usize, usize)> {
+/// Whether a person placed the summary somewhere the rebuild will not drop.
+fn stays_put(s: &summaries::Model, own: &[topic_categories::Model]) -> bool {
+    s.category_locked && (s.category == OTHER || own.iter().any(|c| c.key == s.category))
+}
+
+async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<Status> {
     let topic = topics::Model::find_by_id(&ctx.db, topic_id).await?;
     let ai = Ai::new(&Settings::from_context(ctx)?)?;
     let rule = prompts::Model::current(&ctx.db, topic.id, &topic.name)
@@ -135,10 +148,21 @@ async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<(usize, usize)> {
         .take(usize::try_from(MAX_THEMES).unwrap_or(usize::MAX))
         .map(theme_line)
         .collect();
-    let proposed = classifier::propose_categories(&ai, &topic.name, &rule, &[], &lines, FIRST_SET)
+    let active = topic_categories::Model::active_for(&ctx.db, topic.id).await?;
+    let (own, automatic): (Vec<_>, Vec<_>) =
+        active.into_iter().partition(|c| c.origin == ORIGIN_PERSON);
+    let existing: Vec<CategoryChoice> = own.iter().map(CategoryChoice::from).collect();
+    let max = FIRST_SET.saturating_sub(own.len()).max(LATER_SET);
+    let proposed = classifier::propose_categories(&ai, &topic.name, &rule, &existing, &lines, max)
         .await
         .map_err(failed)?;
-    let mut set: Vec<CategoryParams> = Vec::new();
+    let mut set: Vec<CategoryParams> = own
+        .iter()
+        .map(|c| CategoryParams {
+            name: c.name.clone(),
+            definition: c.definition.clone(),
+        })
+        .collect();
     for p in proposed {
         let params = CategoryParams {
             name: p.name,
@@ -151,9 +175,10 @@ async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<(usize, usize)> {
             set.push(params);
         }
     }
-    if set.is_empty() {
+    let made = set.len() - own.len();
+    if made == 0 && (own.is_empty() || !automatic.is_empty()) {
         return Err(Error::Message(
-            "the AI found no categories that cover several summaries".to_string(),
+            "the AI found no new categories that cover several summaries".to_string(),
         ));
     }
 
@@ -161,9 +186,10 @@ async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<(usize, usize)> {
         .iter()
         .map(|p| (p.name.as_str(), p.definition.as_str()))
         .collect();
-    let mut sorted: Vec<(i64, Option<usize>)> = Vec::with_capacity(saved.len());
-    for batch in saved.chunks(BATCH) {
-        let texts: Vec<String> = batch.iter().map(describe).collect();
+    let to_sort: Vec<&summaries::Model> = saved.iter().filter(|s| !stays_put(s, &own)).collect();
+    let mut sorted: Vec<(i64, Option<usize>)> = Vec::with_capacity(to_sort.len());
+    for batch in to_sort.chunks(BATCH) {
+        let texts: Vec<String> = batch.iter().map(|s| describe(s)).collect();
         let picks = classifier::sort_summaries(&ai, &topic.name, &rule, &choices, &texts)
             .await
             .map_err(failed)?;
@@ -171,7 +197,11 @@ async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<(usize, usize)> {
     }
 
     topic_categories::Model::replace_all(&ctx.db, topic.id, &set, &sorted).await?;
-    Ok((set.len(), sorted.len()))
+    Ok(Status::Done {
+        categories: made,
+        kept: own.len(),
+        summaries: sorted.len(),
+    })
 }
 
 #[cfg(test)]

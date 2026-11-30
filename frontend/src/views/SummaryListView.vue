@@ -2,9 +2,9 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
+import CategorySelect from './CategorySelect.vue'
 import DeleteSummaryButton from './DeleteSummaryButton.vue'
 import {
-  categoryLabel,
   communityLabel,
   formatDate,
   scoreClass,
@@ -212,7 +212,13 @@ onMounted(async () => {
           </td>
           <td class="col-tool">{{ item.current_tool || '—' }}</td>
           <td class="col-cat">
-            <span class="pill">{{ categoryLabel(topic, item.category) }}</span>
+            <CategorySelect
+              :id="item.id"
+              :category="item.category"
+              :topic="topic"
+              @moved="load"
+              @failed="error = $event"
+            />
           </td>
           <td class="col-score"><span class="score" :class="scoreClass(item.relevance)">{{ item.relevance }}</span></td>
           <td><DeleteSummaryButton :id="item.id" @deleted="load" @failed="error = $event" /></td>

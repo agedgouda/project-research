@@ -38,7 +38,7 @@ pub const OTHER_SHARE_PERCENT: u64 = 15;
 pub const MAX_THEMES: u64 = 200;
 /// Most categories added at once: a first set, then a few at a time.
 pub const FIRST_SET: usize = 8;
-const LATER_SET: usize = 3;
+pub const LATER_SET: usize = 3;
 
 const MAX_NAME: usize = 60;
 const MAX_DEFINITION: usize = 500;
@@ -248,7 +248,8 @@ impl Model {
     }
 
     /// Renames or redefines a category. Its key stays, so its history in the
-    /// trends carries on under the new name.
+    /// trends carries on under the new name. From then on it counts as the
+    /// person's own, and a rebuild keeps it.
     ///
     /// # Errors
     /// `ModelError::EntityNotFound` or `ModelError::Message`, or on database
@@ -263,6 +264,7 @@ impl Model {
         let mut row = Self::find(db, topic_id, key).await?.into_active_model();
         row.name = ActiveValue::Set(name);
         row.definition = ActiveValue::Set(definition);
+        row.origin = ActiveValue::Set(ORIGIN_PERSON.to_string());
         row.active = ActiveValue::Set(true);
         Ok(row.update(db).await?)
     }
@@ -320,10 +322,13 @@ impl Model {
 }
 
 impl Model {
-    /// Replaces the topic's categories with `set` and files its summaries
-    /// into them. `sorted` pairs a summary id with a position in `set`, or
-    /// `None` for "other". A category whose name is in `set` is kept and
-    /// takes the new definition; every other one is dropped. All or nothing.
+    /// Replaces the topic's automatic categories with `set` and files its
+    /// summaries. Categories a person added or edited stay as they are.
+    /// `sorted` pairs a summary id with a position in `set`, or `None` for
+    /// "other"; `set` may name a person's category, to file summaries there.
+    /// Any other category whose name is in `set` is kept with the new
+    /// definition, and the rest are dropped. A summary a person placed stays
+    /// put while its category is in use. All or nothing.
     ///
     /// # Errors
     /// `ModelError::Message` for invalid input, or on database errors.
@@ -338,6 +343,7 @@ impl Model {
         Entity::update_many()
             .col_expr(Column::Active, sea_orm::sea_query::Expr::value(false))
             .filter(Column::TopicId.eq(topic_id))
+            .filter(Column::Origin.ne(ORIGIN_PERSON))
             .exec(&tx)
             .await?;
         let old = Entity::find()
@@ -348,6 +354,7 @@ impl Model {
         for params in set {
             let (name, definition) = params.cleaned().map_err(ModelError::Message)?;
             let key = match old.iter().find(|c| c.name.eq_ignore_ascii_case(&name)) {
+                Some(c) if c.active => c.key.clone(),
                 Some(c) => {
                     let mut row = c.clone().into_active_model();
                     row.definition = ActiveValue::Set(definition);
@@ -359,14 +366,33 @@ impl Model {
             };
             keys.push(key);
         }
-        // Anything not in `sorted` (saved while the AI was working) goes to
-        // "other" rather than staying in a dropped category.
+        // A summary a person placed stays if its category is still in use.
+        // Anything else not in `sorted` (saved while the AI was working) goes
+        // to "other" rather than staying in a dropped category.
+        let in_use: Vec<String> = Entity::find()
+            .filter(Column::TopicId.eq(topic_id))
+            .filter(Column::Active.eq(true))
+            .all(&tx)
+            .await?
+            .into_iter()
+            .map(|c| c.key)
+            .chain([OTHER.to_string()])
+            .collect();
         summaries::Entity::update_many()
             .col_expr(
                 summaries::Column::Category,
                 sea_orm::sea_query::Expr::value(OTHER),
             )
+            .col_expr(
+                summaries::Column::CategoryLocked,
+                sea_orm::sea_query::Expr::value(false),
+            )
             .filter(summaries::Column::TopicId.eq(topic_id))
+            .filter(
+                Condition::any()
+                    .add(summaries::Column::CategoryLocked.eq(false))
+                    .add(summaries::Column::Category.is_not_in(in_use)),
+            )
             .exec(&tx)
             .await?;
         for (i, key) in keys.iter().enumerate() {
@@ -382,6 +408,7 @@ impl Model {
                         sea_orm::sea_query::Expr::value(key.as_str()),
                     )
                     .filter(summaries::Column::TopicId.eq(topic_id))
+                    .filter(summaries::Column::CategoryLocked.eq(false))
                     .filter(summaries::Column::Id.is_in(chunk.iter().copied()))
                     .exec(&tx)
                     .await?;

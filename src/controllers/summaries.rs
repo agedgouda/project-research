@@ -4,6 +4,7 @@
 use loco_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::prompts::bad_request;
 use crate::{
     dtos::{
         common::Page,
@@ -71,6 +72,25 @@ async fn remove(
 ) -> Result<Response> {
     summaries::Model::remove(&ctx.db, id).await?;
     format::empty()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PlaceParams {
+    pub category: String,
+}
+
+/// The category menu on a summary.
+#[debug_handler]
+async fn place(
+    CurrentUser(_operator): CurrentUser<String>,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+    Json(params): Json<PlaceParams>,
+) -> Result<Response> {
+    let summary = summaries::Model::place(&ctx.db, id, &params.category)
+        .await
+        .map_err(bad_request)?;
+    format::json(SummaryDetail::from(summary))
 }
 
 #[debug_handler]
@@ -152,6 +172,7 @@ pub fn routes() -> Routes {
         .add("/summaries", get(list))
         .add("/summaries/{id}", get(show))
         .add("/summaries/{id}", delete(remove))
+        .add("/summaries/{id}/category", put(place))
         .add("/meta", get(meta))
         .add("/trends", get(trends))
         .add("/fetch", post(fetch_now))

@@ -6,8 +6,8 @@ import { formatDate, SOURCE_NAMES } from '../format.js'
 // One topic's settings: name, on/off, sources, subreddits, keywords, and its
 // categories. With no topic it is the form for a new one. Categories are
 // added automatically from the data; edits here always win and apply going
-// forward (a merge also moves existing summaries). A rebuild replaces them
-// all and re-sorts every summary.
+// forward (a merge also moves existing summaries). A rebuild replaces the
+// automatic ones and re-sorts the summaries nobody placed by hand.
 const props = defineProps({
   topic: { type: Object, default: null },
   sources: { type: Array, required: true },
@@ -235,17 +235,19 @@ async function add() {
             :disabled="starting || rebuilding"
             @click="rebuildClick"
           >
-            {{ rebuilding || starting ? 'Rebuilding…' : asking ? 'Replace all categories?' : 'Rebuild categories' }}
+            {{ rebuilding || starting ? 'Rebuilding…' : asking ? 'Replace automatic categories?' : 'Rebuild categories' }}
           </button>
           <span v-if="rebuild?.state === 'done'" class="muted small">
-            Made {{ rebuild.categories }} categories and re-sorted {{ rebuild.summaries }} summaries.
+            Made {{ rebuild.categories }} categories, kept {{ rebuild.kept }} of yours and re-sorted
+            {{ rebuild.summaries }} summaries.
           </span>
           <span v-else-if="rebuild?.state === 'failed'" class="error small">
             Nothing was changed: {{ rebuild.message }}
           </span>
           <span v-else class="muted small">
-            Replaces all of these, including ones you added or edited, with a new set that
-            follows the Category rule on the Prompts tab, and re-sorts every summary.
+            Replaces the automatic categories with a new set that follows the Category rule on the
+            Prompts tab, and re-sorts the summaries. Categories you added or edited, and summaries
+            you moved yourself, stay.
           </span>
         </div>
         <p v-if="catError" class="error small">{{ catError }}</p>
@@ -268,7 +270,7 @@ async function add() {
                 <strong>{{ c.name }}</strong>
                 <span v-if="isNew(c)" class="pill pill-new">New</span>
                 <span class="muted small">
-                  {{ c.origin === 'auto' ? `Added automatically ${formatDate(c.created_at)}` : c.origin === 'person' ? 'Added by you' : '' }}
+                  {{ c.origin === 'auto' ? `Added automatically ${formatDate(c.created_at)}` : c.origin === 'person' ? 'Added or edited by you' : '' }}
                 </span>
               </div>
               <p class="category-def">{{ c.definition }}</p>

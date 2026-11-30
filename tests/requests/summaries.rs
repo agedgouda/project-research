@@ -141,6 +141,25 @@ async fn lists_and_searches_summaries() {
 
         let path = format!("/internal/summaries/{}", summary.id);
         assert_eq!(request.delete(&path).await.status_code(), 401);
+
+        let place = format!("{path}/category");
+        let body = json!({ "category": "no_tool" });
+        let res = request.put(&place).json(&body).await;
+        assert_eq!(res.status_code(), 401);
+        let res = request
+            .put(&place)
+            .add_cookie(cookie.clone())
+            .json(&body)
+            .await;
+        assert_eq!(res.status_code(), 200);
+        assert_eq!(res.json::<Value>()["category"], "no_tool");
+        let res = request
+            .put(&place)
+            .add_cookie(cookie.clone())
+            .json(&json!({ "category": "nope" }))
+            .await;
+        assert_eq!(res.status_code(), 400, "not one of the topic's categories");
+
         let res = request.delete(&path).add_cookie(cookie.clone()).await;
         assert_eq!(res.status_code(), 200);
         let res = request.get(&path).add_cookie(cookie.clone()).await;

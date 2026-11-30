@@ -373,7 +373,7 @@ pub async fn propose_categories(
         .join("\n");
     let user = format!(
         "Research topic: {topic}\n\nCategory rule: {rule}\n\nCategories in use:\n{existing_text}\n\n\
-         Themes that fit none of them ({n}):\n{themes_text}\n\n\
+         Themes ({n}):\n{themes_text}\n\n\
          Propose at most {max} new categories.",
         n = themes.len()
     );

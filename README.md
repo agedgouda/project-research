@@ -49,9 +49,12 @@ from then on; a merge also moves the merged category's existing summaries.
 Summaries already in Other are not re-sorted when categories are added.
 
 **Rebuild categories**, also on the Settings tab, starts over: the AI proposes a
-fresh set from the saved summaries, every summary is re-sorted into it, and all
-the old categories (including ones you added or edited) are dropped. It needs at
+fresh set from the saved summaries, which replaces the automatic categories, and
+the summaries are re-sorted. Categories you added or edited are kept. It needs at
 least 5 summaries. If any step fails, nothing changes.
+
+Each summary has a category menu. A summary you move yourself stays there in
+later rebuilds, as long as its category is still in use.
 
 The app only reads, through each source's official API. It never posts,
 votes or replies, and it stores no data that identifies anyone (see Privacy
@@ -119,7 +122,7 @@ The database has five tables:
 |---|---|
 | `topics` | `id`, `name`, `enabled`, `sources`, `subreddits`, `keywords`, `created_at`, `updated_at`: research settings only |
 | `topic_categories` | `id`, `topic_id`, `key`, `name`, `definition`, `origin` (initial/auto/person), `active`, `created_at`, `updated_at` |
-| `summaries` | `id`, `topic_id`, `source`, `community`, `kind` (post/comment), `posted_at` (hour), `category`, `theme`, `current_tool`, `pain_points`, `segment`, `team_size` (band), `relevance`, `summary`, `created_at`, `updated_at` |
+| `summaries` | `id`, `topic_id`, `source`, `community`, `kind` (post/comment), `posted_at` (hour), `category`, `theme`, `current_tool`, `pain_points`, `segment`, `team_size` (band), `relevance`, `summary`, `category_locked` (a person picked the category), `created_at`, `updated_at` |
 | `seen_items` | `id`, `topic_id`, `item_hash`, `outcome`, `created_at`, `updated_at` |
 | `prompts` | `id`, `topic_id`, `key`, `body`, `created_at`, `updated_at`: edited prompt text only, no content |
 

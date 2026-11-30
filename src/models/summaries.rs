@@ -160,6 +160,28 @@ impl Model {
         Ok(())
     }
 
+    /// Files a summary under a category picked by a person. A rebuild leaves
+    /// it there while the category is in use.
+    ///
+    /// # Errors
+    /// `ModelError::EntityNotFound` when there is no such summary,
+    /// `ModelError::Message` when its topic does not use the category, or on
+    /// database errors.
+    pub async fn place(db: &DatabaseConnection, id: i64, category: &str) -> ModelResult<Self> {
+        let summary = Self::find_by_id(db, id).await?;
+        if category != OTHER
+            && !topic_categories::Model::is_active(db, summary.topic_id, category).await?
+        {
+            return Err(ModelError::Message(
+                "pick a category that is in use".to_string(),
+            ));
+        }
+        let mut row = summary.into_active_model();
+        row.category = ActiveValue::Set(category.to_string());
+        row.category_locked = ActiveValue::Set(true);
+        Ok(row.update(db).await?)
+    }
+
     /// Newest first, page by page (the web list).
     ///
     /// # Errors
