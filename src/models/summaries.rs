@@ -150,6 +150,16 @@ impl Model {
             .ok_or(ModelError::EntityNotFound)
     }
 
+    /// Deletes a summary for good. Its item stays marked as seen, so it is
+    /// not summarised again.
+    ///
+    /// # Errors
+    /// `ModelError::EntityNotFound` when there is no such summary.
+    pub async fn remove(db: &DatabaseConnection, id: i64) -> ModelResult<()> {
+        Self::find_by_id(db, id).await?.delete(db).await?;
+        Ok(())
+    }
+
     /// Newest first, page by page (the web list).
     ///
     /// # Errors

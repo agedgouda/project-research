@@ -138,6 +138,17 @@ async fn lists_and_searches_summaries() {
         assert_eq!(body["total_items"], 1);
         assert_eq!(body["items"][0]["source"], "reddit");
         assert_eq!(body["items"][0]["community"], "freelance");
+
+        let path = format!("/internal/summaries/{}", summary.id);
+        assert_eq!(request.delete(&path).await.status_code(), 401);
+        let res = request.delete(&path).add_cookie(cookie.clone()).await;
+        assert_eq!(res.status_code(), 200);
+        let res = request.get(&path).add_cookie(cookie.clone()).await;
+        assert_eq!(res.status_code(), 404, "deleted");
+        let res = request.delete(&path).add_cookie(cookie.clone()).await;
+        assert_eq!(res.status_code(), 404, "already deleted");
+        let res = request.get("/internal/summaries").add_cookie(cookie).await;
+        assert_eq!(res.json::<Value>()["total_items"], 1, "the other one stays");
     })
     .await;
     clear_secret(PASSWORD_VAR);

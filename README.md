@@ -89,7 +89,10 @@ How it works:
    one of the topic's categories (or `other`, or `not_relevant`), a theme,
    the product it is about, pain points, a market segment, a team size band,
    a 1-10 relevance score and a short summary.
-4. For items that are not `not_relevant`, only that anonymous summary is saved.
+4. Items marked `not_relevant` or scored below `settings.min_relevance`
+   (default 4) are dropped. For the rest, only that anonymous summary is saved.
+   A summary can be deleted from its page or from the list; its item is not
+   summarised again.
 5. Every item a topic looks at is recorded by a keyed hash of its id, so no
    item is processed twice for the same topic.
 6. Topics whose Other pile has grown get new categories (see above).

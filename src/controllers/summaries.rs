@@ -64,6 +64,16 @@ async fn show(
 }
 
 #[debug_handler]
+async fn remove(
+    CurrentUser(_operator): CurrentUser<String>,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+) -> Result<Response> {
+    summaries::Model::remove(&ctx.db, id).await?;
+    format::empty()
+}
+
+#[debug_handler]
 async fn meta(
     CurrentUser(_operator): CurrentUser<String>,
     State(ctx): State<AppContext>,
@@ -141,6 +151,7 @@ pub fn routes() -> Routes {
         .prefix("/internal")
         .add("/summaries", get(list))
         .add("/summaries/{id}", get(show))
+        .add("/summaries/{id}", delete(remove))
         .add("/meta", get(meta))
         .add("/trends", get(trends))
         .add("/fetch", post(fetch_now))

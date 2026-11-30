@@ -31,6 +31,9 @@ pub struct Settings {
     /// the next run, so a flood of search results cannot run up cost.
     #[serde(default = "default_max_classified")]
     pub max_classified_per_source: u64,
+    /// Summaries scored below this relevance (1-10) are not saved.
+    #[serde(default = "default_min_relevance")]
+    pub min_relevance: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -187,6 +190,10 @@ impl GitHubSettings {
     pub fn is_configured(&self) -> bool {
         !self.token.is_empty()
     }
+}
+
+const fn default_min_relevance() -> i64 {
+    4
 }
 
 const fn default_max_classified() -> u64 {

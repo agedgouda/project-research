@@ -49,6 +49,7 @@ export const api = {
   logout: () => request('POST', '/auth/logout'),
   listSummaries: (params) => request('GET', `/internal/summaries${query(params)}`),
   getSummary: (id) => request('GET', `/internal/summaries/${id}`),
+  deleteSummary: (id) => request('DELETE', `/internal/summaries/${id}`),
   meta: () => request('GET', '/internal/meta'),
   trends: (params) => request('GET', `/internal/trends${query(params)}`),
   runFetch: () => request('POST', '/internal/fetch'),

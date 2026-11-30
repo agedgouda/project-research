@@ -99,6 +99,13 @@ impl Classification {
         self.category != NOT_RELEVANT
     }
 
+    /// Whether to save a summary: relevant, and scored at least
+    /// `min_relevance`.
+    #[must_use]
+    pub fn is_worth_saving(&self, min_relevance: i64) -> bool {
+        self.is_relevant() && self.relevance >= min_relevance
+    }
+
     /// Clamps the relevance, keeps the category to the allowed keys and
     /// scrubs the text, so stored data is tidy and anonymous even when the
     /// model is sloppy at the edges.
@@ -418,7 +425,7 @@ mod tests {
         assert_eq!(c.segment, Segment::Agency);
         assert_eq!(c.team_size, TeamSize::Small);
         assert_eq!(c.relevance, 10);
-        assert!(c.is_relevant());
+        assert!(c.is_worth_saving(4));
     }
 
     #[test]
@@ -430,6 +437,14 @@ mod tests {
         .to_string();
         let c = parse_response(&text, &["too_complex".to_string()]).unwrap();
         assert_eq!(c.category, OTHER);
+        assert!(c.is_worth_saving(5), "the minimum itself is saved");
+        assert!(!c.is_worth_saving(6), "scored below the minimum");
+        let off_topic = Classification {
+            category: NOT_RELEVANT.to_string(),
+            relevance: 10,
+            ..c
+        };
+        assert!(!off_topic.is_worth_saving(1));
     }
 
     #[test]

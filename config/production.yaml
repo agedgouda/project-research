@@ -102,6 +102,8 @@ settings:
     max_pages: 2
   # Most keyword matches one source sends to the AI per run; the rest wait.
   max_classified_per_source: 100
+  # Summaries the AI scores below this relevance (1-10) are not saved.
+  min_relevance: 4
   # The AI service that writes the summaries: openai (default), gemini or
   # anthropic. An empty model means that service's default. Use a paid Gemini
   # account: Google may use content sent on its free tier.

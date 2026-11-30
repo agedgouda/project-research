@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
+import DeleteSummaryButton from './DeleteSummaryButton.vue'
 import {
   categoryLabel,
   communityLabel,
@@ -188,6 +189,7 @@ onMounted(async () => {
           <th class="col-tool">Current tool</th>
           <th class="col-cat">Category</th>
           <th class="col-score">Relevance</th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
@@ -213,9 +215,10 @@ onMounted(async () => {
             <span class="pill">{{ categoryLabel(topic, item.category) }}</span>
           </td>
           <td class="col-score"><span class="score" :class="scoreClass(item.relevance)">{{ item.relevance }}</span></td>
+          <td><DeleteSummaryButton :id="item.id" @deleted="load" @failed="error = $event" /></td>
         </tr>
         <tr v-if="!loading && result.items.length === 0">
-          <td colspan="6" class="empty muted">No summaries match these filters.</td>
+          <td colspan="7" class="empty muted">No summaries match these filters.</td>
         </tr>
       </tbody>
     </table>

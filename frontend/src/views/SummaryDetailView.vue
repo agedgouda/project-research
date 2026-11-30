@@ -1,6 +1,8 @@
 <script setup>
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { api } from '../api.js'
+import DeleteSummaryButton from './DeleteSummaryButton.vue'
 import {
   categoryLabel,
   SEGMENT_LABELS,
@@ -14,7 +16,9 @@ import {
 
 const props = defineProps({ id: { type: String, required: true } })
 
-// A summary of content, read-only. Nothing here identifies a person.
+const router = useRouter()
+
+// A summary of content; it can be deleted but not edited. Nothing here identifies a person.
 const item = ref(null)
 const topic = ref(null)
 const error = ref('')
@@ -80,6 +84,13 @@ onMounted(async () => {
         <dt>Saved</dt>
         <dd>{{ formatDateTime(item.created_at) }}</dd>
       </dl>
+      <p>
+        <DeleteSummaryButton
+          :id="item.id"
+          @deleted="router.push({ name: 'topic', params: { id: String(item.topic_id) } })"
+          @failed="error = $event"
+        />
+      </p>
     </aside>
   </div>
 </template>

@@ -20,7 +20,7 @@ pub enum Outcome {
     Filtered,
     /// Claimed; classification in progress.
     Classifying,
-    /// Classified as not relevant.
+    /// Classified as not relevant, or scored below the minimum relevance.
     NotRelevant,
     /// The model declined to classify it.
     Refused,

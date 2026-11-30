@@ -262,7 +262,7 @@ impl Run<'_> {
             Ok(c) => {
                 self.consecutive_failures = 0;
                 self.report.classified += 1;
-                if !c.is_relevant() {
+                if !c.is_worth_saving(self.settings.min_relevance) {
                     self.report.not_relevant += 1;
                     seen_items::Model::finish(self.db, topic_id, hash, Outcome::NotRelevant)
                         .await?;
