@@ -10,7 +10,7 @@ subreddit, or Ask HN).
 ## Topics
 
 A topic is one research search. The main page lists every topic, and each
-topic has its own page with **Summaries**, **Trends**, **Prompts** and
+topic has its own page with **Trends**, **Summaries**, **Prompts** and
 **Settings** tabs. **New topic** opens a fresh page; saving it opens the new
 topic's page. A topic's settings are:
 

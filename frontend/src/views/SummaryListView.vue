@@ -64,7 +64,7 @@ function applyFilters({ debounce = false, keepPage = false } = {}) {
   if (!keepPage) filters.page = 1
   clearTimeout(searchTimer)
   const push = () => {
-    const query = {}
+    const query = { tab: 'summaries' }
     for (const key of FILTER_KEYS) {
       if (filters[key] !== '' && filters[key] !== null) query[key] = String(filters[key])
     }

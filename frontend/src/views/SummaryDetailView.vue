@@ -38,7 +38,7 @@ onMounted(async () => {
 <template>
   <RouterLink
     v-if="item"
-    :to="{ name: 'topic', params: { id: String(item.topic_id) } }"
+    :to="{ name: 'topic', params: { id: String(item.topic_id) }, query: { tab: 'summaries' } }"
     class="back muted small"
   >
     ← {{ topic ? topic.name : 'Back to the topic' }}
@@ -98,7 +98,7 @@ onMounted(async () => {
       <p>
         <DeleteSummaryButton
           :id="item.id"
-          @deleted="router.push({ name: 'topic', params: { id: String(item.topic_id) } })"
+          @deleted="router.push({ name: 'topic', params: { id: String(item.topic_id) }, query: { tab: 'summaries' } })"
           @failed="error = $event"
         />
       </p>

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
 import SummaryListView from './SummaryListView.vue'
 import TrendsView from './TrendsView.vue'
@@ -10,18 +10,19 @@ import TopicSettings from './TopicSettings.vue'
 // One topic's page: everything about it, as tabs. /topics/new is the form
 // for a new topic; saving it opens the new topic's own page.
 const props = defineProps({ id: { type: String, required: true } })
+const route = useRoute()
 const router = useRouter()
 
 const TABS = [
-  { key: 'summaries', label: 'Summaries' },
   { key: 'trends', label: 'Trends' },
+  { key: 'summaries', label: 'Summaries' },
   { key: 'prompts', label: 'Prompts' },
   { key: 'settings', label: 'Settings' },
 ]
 
 const topic = ref(null)
 const sources = ref([])
-const active = ref('summaries')
+const active = ref('trends')
 const error = ref('')
 const isNew = computed(() => props.id === 'new')
 
@@ -41,10 +42,17 @@ async function load() {
   }
 }
 
+// Trends first, unless the address names a tab.
 watch(() => props.id, () => {
-  active.value = 'summaries'
+  active.value = TABS.some((t) => t.key === route.query.tab) ? route.query.tab : 'trends'
   load()
 }, { immediate: true })
+
+// The tab is kept in the address, so going back returns to it.
+function selectTab(key) {
+  active.value = key
+  router.replace({ query: { ...route.query, tab: key } })
+}
 
 function onSaved(saved) {
   if (isNew.value) {
@@ -56,7 +64,7 @@ function onSaved(saved) {
 
 // From a Trends list: open the Summaries tab filtered to that community.
 async function showSummaries(filters) {
-  await router.replace({ query: filters })
+  await router.replace({ query: { ...filters, tab: 'summaries' } })
   active.value = 'summaries'
 }
 </script>
@@ -84,7 +92,7 @@ async function showSummaries(filters) {
         :class="{ active: active === t.key }"
         role="tab"
         :aria-selected="active === t.key"
-        @click="active = t.key"
+        @click="selectTab(t.key)"
       >
         {{ t.label }}
       </button>
