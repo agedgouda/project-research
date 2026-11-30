@@ -1,10 +1,12 @@
 //! Each topic's categories. They start from the data: the app proposes new
 //! ones from the free-form themes of summaries that fit no category, and
 //! adds them on its own. People can rename, redefine, add, drop or merge
-//! them; the app never changes or removes a category itself.
+//! them; the app never changes or removes a category itself, unless someone asks
+//! for a rebuild (see [`super::rebuild`]).
 //!
 //! Changes apply going forward, except a merge, which also moves the
-//! merged category's existing summaries (a database update, no AI call).
+//! merged category's existing summaries (a database update, no AI call), and
+//! a rebuild, which re-sorts them all.
 
 use loco_rs::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -32,9 +34,9 @@ pub const MIN_THEMES: usize = 20;
 /// categories are proposed for a topic that already has some.
 pub const OTHER_SHARE_PERCENT: u64 = 15;
 /// Most themes sent in one proposal.
-const MAX_THEMES: u64 = 200;
+pub const MAX_THEMES: u64 = 200;
 /// Most categories added at once: a first set, then a few at a time.
-const FIRST_SET: usize = 8;
+pub const FIRST_SET: usize = 8;
 const LATER_SET: usize = 3;
 
 const MAX_NAME: usize = 60;
@@ -47,7 +49,11 @@ pub struct CategoryParams {
 }
 
 impl CategoryParams {
-    fn cleaned(&self) -> std::result::Result<(String, String), String> {
+    /// Trims and checks the name and description.
+    ///
+    /// # Errors
+    /// A message for the person editing the category.
+    pub fn cleaned(&self) -> std::result::Result<(String, String), String> {
         let name = self.name.trim().to_string();
         let definition = self.definition.trim().to_string();
         if name.is_empty() {
@@ -168,6 +174,20 @@ impl Model {
             .await?)
     }
 
+    /// Whether the topic still sorts new summaries into `key`.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub async fn is_active(db: &DatabaseConnection, topic_id: i64, key: &str) -> ModelResult<bool> {
+        Ok(Entity::find()
+            .filter(Column::TopicId.eq(topic_id))
+            .filter(Column::Key.eq(key))
+            .filter(Column::Active.eq(true))
+            .one(db)
+            .await?
+            .is_some())
+    }
+
     async fn find(db: &DatabaseConnection, topic_id: i64, key: &str) -> ModelResult<Self> {
         Entity::find()
             .filter(Column::TopicId.eq(topic_id))
@@ -177,7 +197,11 @@ impl Model {
             .ok_or(ModelError::EntityNotFound)
     }
 
-    async fn free_key(db: &DatabaseConnection, topic_id: i64, name: &str) -> ModelResult<String> {
+    async fn free_key<C: ConnectionTrait>(
+        db: &C,
+        topic_id: i64,
+        name: &str,
+    ) -> ModelResult<String> {
         let base = slug(name);
         let mut key = base.clone();
         let mut n = 2;
@@ -201,8 +225,8 @@ impl Model {
     ///
     /// # Errors
     /// `ModelError::Message` for invalid input, or on database errors.
-    pub async fn add(
-        db: &DatabaseConnection,
+    pub async fn add<C: ConnectionTrait>(
+        db: &C,
         topic_id: i64,
         params: &CategoryParams,
         origin: &str,
@@ -290,6 +314,79 @@ impl Model {
             .filter(summaries::Column::Category.eq(from))
             .exec(db)
             .await?;
+        Ok(())
+    }
+}
+
+impl Model {
+    /// Replaces the topic's categories with `set` and files its summaries
+    /// into them. `sorted` pairs a summary id with a position in `set`, or
+    /// `None` for "other". A category whose name is in `set` is kept and
+    /// takes the new definition; every other one is dropped. All or nothing.
+    ///
+    /// # Errors
+    /// `ModelError::Message` for invalid input, or on database errors.
+    pub async fn replace_all(
+        db: &DatabaseConnection,
+        topic_id: i64,
+        set: &[CategoryParams],
+        sorted: &[(i64, Option<usize>)],
+    ) -> ModelResult<()> {
+        let tx = db.begin().await?;
+        // Writing first takes SQLite's write lock before anything is read.
+        Entity::update_many()
+            .col_expr(Column::Active, sea_orm::sea_query::Expr::value(false))
+            .filter(Column::TopicId.eq(topic_id))
+            .exec(&tx)
+            .await?;
+        let old = Entity::find()
+            .filter(Column::TopicId.eq(topic_id))
+            .all(&tx)
+            .await?;
+        let mut keys: Vec<String> = Vec::with_capacity(set.len());
+        for params in set {
+            let (name, definition) = params.cleaned().map_err(ModelError::Message)?;
+            let key = match old.iter().find(|c| c.name.eq_ignore_ascii_case(&name)) {
+                Some(c) => {
+                    let mut row = c.clone().into_active_model();
+                    row.definition = ActiveValue::Set(definition);
+                    row.origin = ActiveValue::Set(ORIGIN_AUTO.to_string());
+                    row.active = ActiveValue::Set(true);
+                    row.update(&tx).await?.key
+                }
+                None => Self::add(&tx, topic_id, params, ORIGIN_AUTO).await?.key,
+            };
+            keys.push(key);
+        }
+        // Anything not in `sorted` (saved while the AI was working) goes to
+        // "other" rather than staying in a dropped category.
+        summaries::Entity::update_many()
+            .col_expr(
+                summaries::Column::Category,
+                sea_orm::sea_query::Expr::value(OTHER),
+            )
+            .filter(summaries::Column::TopicId.eq(topic_id))
+            .exec(&tx)
+            .await?;
+        for (i, key) in keys.iter().enumerate() {
+            let ids: Vec<i64> = sorted
+                .iter()
+                .filter(|(_, pick)| *pick == Some(i))
+                .map(|(id, _)| *id)
+                .collect();
+            for chunk in ids.chunks(500) {
+                summaries::Entity::update_many()
+                    .col_expr(
+                        summaries::Column::Category,
+                        sea_orm::sea_query::Expr::value(key.as_str()),
+                    )
+                    .filter(summaries::Column::TopicId.eq(topic_id))
+                    .filter(summaries::Column::Id.is_in(chunk.iter().copied()))
+                    .exec(&tx)
+                    .await?;
+            }
+        }
+        tx.commit().await?;
         Ok(())
     }
 }

@@ -38,11 +38,18 @@ summaries are filed under **Other**. After each run, for each topic:
 - after that, when at least 20 new summaries, and 15% or more of those saved
   since the last addition, land in Other, it proposes up to 3 more.
 
-The app only ever adds categories. On the topic's Settings tab you can rename one or
+Each category names a problem people are having, not a subject or a feature.
+
+On its own, the app only ever adds categories. On the topic's Settings tab you can rename one or
 edit its description (its history continues under the new name), add your
 own, drop one, or merge one into another. Changes apply to summaries saved
 from then on; a merge also moves the merged category's existing summaries.
 Summaries already in Other are not re-sorted when categories are added.
+
+**Rebuild categories**, also on the Settings tab, starts over: the AI proposes a
+fresh set from the saved summaries, every summary is re-sorted into it, and all
+the old categories (including ones you added or edited) are dropped. It needs at
+least 5 summaries. If any step fails, nothing changes.
 
 The app only reads, through each source's official API. It never posts,
 votes or replies, and it stores no data that identifies anyone (see Privacy
@@ -641,6 +648,7 @@ src/models/classifier.rs     classification with structured JSON output
 src/models/prompts.rs        default prompt text and saved edits, per topic
 src/models/topics.rs         topics: keywords, sources, subreddits
 src/models/topic_categories.rs categories, and adding them from themes
+src/models/rebuild.rs        replacing a topic's categories and re-sorting its summaries
 src/models/keywords.rs       keyword pre-filter
 src/models/summaries.rs      summaries: filters, finders, trends
 src/models/seen_items.rs     dedupe: a keyed hash of every item ever looked at
@@ -653,6 +661,7 @@ src/controllers/topics.rs    internal API for topic pages and settings
 src/controllers/session.rs   sign-in
 src/tasks/fetch_summaries.rs `cargo loco task fetch_summaries`
 src/workers/fetch_summaries.rs background job for the "Fetch now" button
+src/workers/rebuild_categories.rs background job for the "Rebuild categories" button
 frontend/                    Vue 3 + Vite app
 config/*.yaml                settings per environment
 ```

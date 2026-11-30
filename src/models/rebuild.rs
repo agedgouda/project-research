@@ -1,0 +1,193 @@
+//! Rebuilds a topic's categories from its saved summaries (the "Rebuild
+//! categories" button): proposes a fresh set, re-sorts every summary into it
+//! and replaces the old set. Only the saved, anonymous summaries are used;
+//! the original content is not kept.
+//!
+//! Every AI answer is collected before anything is written, and the write is
+//! one transaction, so a failure changes nothing.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use loco_rs::prelude::*;
+use serde::Serialize;
+
+use super::{
+    ai::Ai,
+    classifier,
+    settings::Settings,
+    summaries,
+    topic_categories::{self, CategoryParams, FIRST_SET, MAX_THEMES},
+    topics,
+};
+
+/// Summaries needed for a rebuild.
+pub const MIN_SUMMARIES: usize = 5;
+/// Summaries sorted per AI call.
+const BATCH: usize = 20;
+
+/// How the latest rebuild of a topic is going.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Status {
+    Running,
+    Done { categories: usize, summaries: usize },
+    Failed { message: String },
+}
+
+/// The status of each topic's latest rebuild since the app started. Lives in
+/// the shared store.
+#[derive(Debug, Clone, Default)]
+pub struct Rebuilds(Arc<Mutex<HashMap<i64, Status>>>);
+
+impl Rebuilds {
+    #[must_use]
+    pub fn from_context(ctx: &AppContext) -> Self {
+        ctx.shared_store.get::<Self>().unwrap_or_default()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<i64, Status>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[must_use]
+    pub fn get(&self, topic_id: i64) -> Option<Status> {
+        self.lock().get(&topic_id).cloned()
+    }
+
+    pub fn set(&self, topic_id: i64, status: Status) {
+        self.lock().insert(topic_id, status);
+    }
+
+    /// Marks the topic as running; false when a rebuild already is.
+    #[must_use]
+    pub fn start(&self, topic_id: i64) -> bool {
+        self.lock().insert(topic_id, Status::Running) != Some(Status::Running)
+    }
+}
+
+/// Rebuilds the topic's categories and records how it went.
+pub async fn run(ctx: &AppContext, topic_id: i64) {
+    let status = match rebuild(ctx, topic_id).await {
+        Ok((categories, summaries)) => {
+            tracing::info!(topic_id, categories, summaries, "categories rebuilt");
+            Status::Done {
+                categories,
+                summaries,
+            }
+        }
+        Err(err) => {
+            tracing::error!(topic_id, error = %err, "category rebuild failed; nothing was changed");
+            Status::Failed {
+                message: match err {
+                    Error::Message(message) => message,
+                    _ => "something went wrong; the log has the details".to_string(),
+                },
+            }
+        }
+    };
+    Rebuilds::from_context(ctx).set(topic_id, status);
+}
+
+/// What the AI sees of a summary.
+fn describe(s: &summaries::Model) -> String {
+    format!(
+        "Main problem: {}. Problems: {}. Summary: {}",
+        s.theme,
+        s.pain_points().join("; "),
+        s.summary
+    )
+}
+
+/// The line a summary adds to the category proposal.
+fn problem_line(s: &summaries::Model) -> String {
+    let problems = s.pain_points().join("; ");
+    match (s.theme.is_empty(), problems.is_empty()) {
+        (true, true) => s.summary.clone(),
+        (true, false) => problems,
+        (false, true) => s.theme.clone(),
+        (false, false) => format!("{} ({problems})", s.theme),
+    }
+}
+
+async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<(usize, usize)> {
+    let topic = topics::Model::find_by_id(&ctx.db, topic_id).await?;
+    let ai = Ai::new(&Settings::from_context(ctx)?)?;
+    let saved = summaries::Entity::find()
+        .filter(summaries::Column::TopicId.eq(topic.id))
+        .order_by_desc(summaries::Column::Id)
+        .all(&ctx.db)
+        .await?;
+    if saved.len() < MIN_SUMMARIES {
+        return Err(Error::Message(format!(
+            "a rebuild needs at least {MIN_SUMMARIES} summaries"
+        )));
+    }
+    let failed = |e: classifier::ClassifyError| Error::Message(e.to_string());
+
+    let lines: Vec<String> = saved
+        .iter()
+        .take(usize::try_from(MAX_THEMES).unwrap_or(usize::MAX))
+        .map(problem_line)
+        .collect();
+    let proposed = classifier::propose_categories(&ai, &topic.name, &[], &lines, FIRST_SET)
+        .await
+        .map_err(failed)?;
+    let mut set: Vec<CategoryParams> = Vec::new();
+    for p in proposed {
+        let params = CategoryParams {
+            name: p.name,
+            definition: p.definition,
+        };
+        let repeated = set
+            .iter()
+            .any(|s| s.name.eq_ignore_ascii_case(&params.name));
+        if !repeated && params.cleaned().is_ok() {
+            set.push(params);
+        }
+    }
+    if set.is_empty() {
+        return Err(Error::Message(
+            "the AI found no problems shared by several summaries".to_string(),
+        ));
+    }
+
+    let choices: Vec<(&str, &str)> = set
+        .iter()
+        .map(|p| (p.name.as_str(), p.definition.as_str()))
+        .collect();
+    let mut sorted: Vec<(i64, Option<usize>)> = Vec::with_capacity(saved.len());
+    for batch in saved.chunks(BATCH) {
+        let texts: Vec<String> = batch.iter().map(describe).collect();
+        let picks = classifier::sort_by_problem(&ai, &topic.name, &choices, &texts)
+            .await
+            .map_err(failed)?;
+        sorted.extend(batch.iter().map(|s| s.id).zip(picks));
+    }
+
+    topic_categories::Model::replace_all(&ctx.db, topic.id, &set, &sorted).await?;
+    Ok((set.len(), sorted.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Rebuilds, Status};
+
+    #[test]
+    fn runs_one_rebuild_per_topic_at_a_time() {
+        let r = Rebuilds::default();
+        assert!(r.start(1));
+        assert!(!r.start(1), "already running");
+        assert!(r.start(2), "another topic");
+        r.set(
+            1,
+            Status::Failed {
+                message: "no".to_string(),
+            },
+        );
+        assert!(r.start(1), "can be retried");
+        assert_eq!(r.get(1), Some(Status::Running));
+    }
+}

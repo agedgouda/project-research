@@ -16,7 +16,10 @@ use std::path::Path;
 #[allow(unused_imports)]
 use crate::{
     controllers,
-    models::_entities::{prompts, seen_items, summaries, topic_categories, topics},
+    models::{
+        _entities::{prompts, seen_items, summaries, topic_categories, topics},
+        rebuild::Rebuilds,
+    },
     tasks, workers,
 };
 
@@ -45,6 +48,11 @@ impl Hooks for App {
         create_app::<Self, Migrator>(mode, environment, config).await
     }
 
+    async fn after_context(ctx: AppContext) -> Result<AppContext> {
+        ctx.shared_store.insert(Rebuilds::default());
+        Ok(ctx)
+    }
+
     async fn initializers(_ctx: &AppContext) -> Result<Vec<Box<dyn Initializer>>> {
         Ok(vec![])
     }
@@ -58,6 +66,9 @@ impl Hooks for App {
             .add_route(controllers::session::routes())
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
+        queue
+            .register(crate::workers::rebuild_categories::Worker::build(ctx))
+            .await?;
         queue
             .register(crate::workers::fetch_summaries::Worker::build(ctx))
             .await?;

@@ -1,7 +1,16 @@
 use loco_rs::testing::prelude::*;
-use project_research::{app::App, models::_entities::topic_categories};
+use project_research::{
+    app::App,
+    models::{
+        _entities::topic_categories,
+        summaries,
+        topic_categories::{CategoryParams, Model},
+    },
+};
 use sea_orm::EntityTrait;
 use serial_test::serial;
+
+use crate::requests::support::{create_summary, test_topic, SummarySpec};
 
 macro_rules! configure_insta {
     ($($expr:expr),*) => {
@@ -34,4 +43,62 @@ async fn can_query_topic_categories() {
         .all(&boot.app_context.db)
         .await
         .expect("`topic_categories` should be queryable — entity and migration must agree");
+}
+
+/// A rebuild keeps a category whose name comes back, drops the rest, and
+/// files every summary, sending unsorted ones to "other".
+#[tokio::test]
+#[serial]
+async fn replaces_categories_and_moves_summaries() {
+    let boot = boot_test::<App>().await.unwrap();
+    let ctx = &boot.app_context;
+    let mut ids = Vec::new();
+    for label in ["one", "two", "three"] {
+        let spec = SummarySpec {
+            label,
+            community: "agency",
+            category: "no_tool",
+            relevance: 6,
+            day: 12,
+        };
+        ids.push(create_summary(ctx, spec).await.id);
+    }
+    let topic = test_topic(ctx).await;
+    let params = |name: &str| CategoryParams {
+        name: name.to_string(),
+        definition: "New definition.".to_string(),
+    };
+
+    // An invalid set changes nothing.
+    let invalid = [params("Teammates don't respond"), params(" ")];
+    Model::replace_all(&ctx.db, topic.id, &invalid, &[])
+        .await
+        .expect_err("a name is empty");
+    let active = Model::active_for(&ctx.db, topic.id).await.unwrap();
+    let keys: Vec<&str> = active.iter().map(|c| c.key.as_str()).collect();
+    assert_eq!(keys, ["too_complex", "no_tool"], "rolled back");
+
+    let set = [params("Teammates don't respond"), params("too complex")];
+    let sorted = [(ids[0], Some(0)), (ids[1], Some(1))];
+    Model::replace_all(&ctx.db, topic.id, &set, &sorted)
+        .await
+        .unwrap();
+    let active = Model::active_for(&ctx.db, topic.id).await.unwrap();
+    let keys: Vec<&str> = active.iter().map(|c| c.key.as_str()).collect();
+    assert_eq!(keys, ["too_complex", "teammates_don_t_respond"]);
+    assert_eq!(active[0].definition, "New definition.");
+    assert!(!Model::is_active(&ctx.db, topic.id, "no_tool")
+        .await
+        .unwrap());
+
+    let mut filed = Vec::new();
+    for id in ids {
+        filed.push(
+            summaries::Model::find_by_id(&ctx.db, id)
+                .await
+                .unwrap()
+                .category,
+        );
+    }
+    assert_eq!(filed, ["teammates_don_t_respond", "too_complex", "other"]);
 }

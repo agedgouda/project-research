@@ -259,7 +259,7 @@ impl Run<'_> {
         }
         let log_ref = &hash[..12.min(hash.len())];
         match self.topics[t].classifier.classify(item).await {
-            Ok(c) => {
+            Ok(mut c) => {
                 self.consecutive_failures = 0;
                 self.report.classified += 1;
                 if !c.is_worth_saving(self.settings.min_relevance) {
@@ -267,6 +267,10 @@ impl Run<'_> {
                     seen_items::Model::finish(self.db, topic_id, hash, Outcome::NotRelevant)
                         .await?;
                     return Ok(());
+                }
+                // The category may have been dropped since this run started.
+                if !topic_categories::Model::is_active(self.db, topic_id, &c.category).await? {
+                    c.category = topic_categories::OTHER.to_string();
                 }
                 let summary = summaries::Model::create_from(self.db, topic_id, item, &c).await?;
                 seen_items::Model::finish(self.db, topic_id, hash, Outcome::Summary).await?;

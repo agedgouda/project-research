@@ -67,6 +67,7 @@ export const api = {
     request('PUT', `/internal/topics/${id}/categories/${encodeURIComponent(key)}`, category),
   dropCategory: (id, key) =>
     request('DELETE', `/internal/topics/${id}/categories/${encodeURIComponent(key)}`),
+  rebuildCategories: (id) => request('POST', `/internal/topics/${id}/rebuild-categories`),
   mergeCategory: (id, key, into) =>
     request('POST', `/internal/topics/${id}/categories/${encodeURIComponent(key)}/merge`, { into }),
 }

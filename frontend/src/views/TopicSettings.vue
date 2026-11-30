@@ -1,12 +1,13 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { formatDate, SOURCE_NAMES } from '../format.js'
 
 // One topic's settings: name, on/off, sources, subreddits, keywords, and its
 // categories. With no topic it is the form for a new one. Categories are
 // added automatically from the data; edits here always win and apply going
-// forward (a merge also moves existing summaries).
+// forward (a merge also moves existing summaries). A rebuild replaces them
+// all and re-sorts every summary.
 const props = defineProps({
   topic: { type: Object, default: null },
   sources: { type: Array, required: true },
@@ -110,6 +111,59 @@ const restore = (c) =>
   )
 const merge = (c) => catAction(() => api.mergeCategory(selected.value.id, c.key, mergeInto[c.key]))
 
+// ---- rebuild ------------------------------------------------------------
+
+const POLL_MS = 4000
+const asking = ref(false)
+const starting = ref(false)
+const rebuild = computed(() => selected.value?.rebuild)
+const rebuilding = computed(() => rebuild.value?.state === 'running')
+let askTimer
+let pollTimer
+
+// The first click only asks; the second starts the rebuild.
+async function rebuildClick() {
+  clearTimeout(askTimer)
+  if (!asking.value) {
+    asking.value = true
+    askTimer = setTimeout(() => (asking.value = false), 6000)
+    return
+  }
+  asking.value = false
+  starting.value = true
+  await catAction(() => api.rebuildCategories(selected.value.id))
+  starting.value = false
+}
+
+// While a rebuild runs, check on it until it finishes.
+watch(
+  () => [props.topic?.id, rebuilding.value],
+  ([id, running]) => {
+    clearTimeout(pollTimer)
+    if (running) pollTimer = setTimeout(() => poll(id), POLL_MS)
+  },
+  { immediate: true },
+)
+
+async function poll(id) {
+  try {
+    const topic = await api.getTopic(id)
+    if (gone || props.topic?.id !== id) return
+    emit('saved', topic)
+    if (topic.rebuild?.state !== 'running') return
+  } catch {
+    /* try again */
+  }
+  if (!gone && props.topic?.id === id) pollTimer = setTimeout(() => poll(id), POLL_MS)
+}
+
+let gone = false
+onBeforeUnmount(() => {
+  gone = true
+  clearTimeout(askTimer)
+  clearTimeout(pollTimer)
+})
+
 async function add() {
   const ok = await catAction(() => api.addCategory(selected.value.id, { ...adding }))
   if (ok) {
@@ -174,6 +228,26 @@ async function add() {
           New categories are added automatically from the themes of summaries that fit none of
           these. Edits apply to new summaries; a merge also moves existing ones.
         </p>
+        <div class="prompt-actions rebuild">
+          <button
+            class="btn"
+            :class="{ error: asking }"
+            :disabled="starting || rebuilding"
+            @click="rebuildClick"
+          >
+            {{ rebuilding || starting ? 'Rebuilding…' : asking ? 'Replace all categories?' : 'Rebuild categories' }}
+          </button>
+          <span v-if="rebuild?.state === 'done'" class="muted small">
+            Made {{ rebuild.categories }} categories and re-sorted {{ rebuild.summaries }} summaries.
+          </span>
+          <span v-else-if="rebuild?.state === 'failed'" class="error small">
+            Nothing was changed: {{ rebuild.message }}
+          </span>
+          <span v-else class="muted small">
+            Replaces all of these, including ones you added or edited, with a new set based on
+            people's problems, and re-sorts every summary.
+          </span>
+        </div>
         <p v-if="catError" class="error small">{{ catError }}</p>
 
         <p v-if="!active.length" class="muted">
@@ -246,6 +320,7 @@ async function add() {
 .category { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .category-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .category-def { margin: 0; }
+.rebuild { margin-bottom: 12px; }
 .pill-new { background: var(--accent); color: var(--accent-text); }
 .add-title { font-size: 13px; margin-top: 16px; }
 .add-category { display: flex; flex-direction: column; gap: 6px; }
