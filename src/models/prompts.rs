@@ -24,6 +24,7 @@ pub struct PromptDef {
 
 pub const INSTRUCTIONS: &str = "instructions";
 pub const ITEM_MESSAGE: &str = "item_message";
+pub const CATEGORY_RULE: &str = "category_rule";
 
 /// The output fields, in the order they appear in the schema.
 pub const FIELDS: &[&str] = &[
@@ -69,6 +70,17 @@ numbers, links, or verbatim quotes. Describe teams generically (for example \
         label: "Message per item",
         help: "Sent before each item's text. {kind} becomes post or comment, {source} the site (e.g. Reddit) and {community} where on it (e.g. r/agency or Ask HN).",
         default: "Summarise this {kind} from {source} ({community}).",
+    },
+    PromptDef {
+        key: CATEGORY_RULE,
+        label: "Category rule",
+        help: "What this topic's categories are based on. Used when new categories are made, when each item is sorted, and when categories are rebuilt. If you change this, check the Theme prompt too: new categories are proposed from themes.",
+        default: "\
+Every category names one problem people are having: what goes wrong for them or \
+what they cannot do. Never a subject, activity, feature or type of tool: \
+\"Progress tracking\" is wrong; \"Can't see progress\" and \"Teammates don't \
+respond\" are right. Sort content by the main problem it describes, even when it \
+mentions other subjects or tools.",
     },
     PromptDef {
         key: "field.category",
@@ -310,6 +322,7 @@ mod tests {
         }
         assert!(def(INSTRUCTIONS).is_some());
         assert!(def(ITEM_MESSAGE).is_some());
+        assert!(def(CATEGORY_RULE).is_some());
     }
 
     #[test]

@@ -16,6 +16,7 @@ use super::{
     _entities::{summaries, topics},
     ai::Ai,
     classifier::{self, CategoryChoice},
+    prompts,
 };
 pub type TopicCategories = Entity;
 
@@ -445,8 +446,13 @@ impl Model {
         } else {
             LATER_SET
         };
+        let rule = prompts::Model::current(db, topic.id, &topic.name)
+            .await?
+            .get(prompts::CATEGORY_RULE);
         let proposed =
-            match classifier::propose_categories(ai, &topic.name, &existing, &themes, max).await {
+            match classifier::propose_categories(ai, &topic.name, &rule, &existing, &themes, max)
+                .await
+            {
                 Ok(p) => p,
                 Err(err) => {
                     tracing::warn!(topic_id = topic.id, error = %err, "category proposal failed");

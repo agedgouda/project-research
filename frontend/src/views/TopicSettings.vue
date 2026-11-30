@@ -244,8 +244,8 @@ async function add() {
             Nothing was changed: {{ rebuild.message }}
           </span>
           <span v-else class="muted small">
-            Replaces all of these, including ones you added or edited, with a new set based on
-            people's problems, and re-sorts every summary.
+            Replaces all of these, including ones you added or edited, with a new set that
+            follows the Category rule on the Prompts tab, and re-sorts every summary.
           </span>
         </div>
         <p v-if="catError" class="error small">{{ catError }}</p>

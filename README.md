@@ -38,7 +38,9 @@ summaries are filed under **Other**. After each run, for each topic:
 - after that, when at least 20 new summaries, and 15% or more of those saved
   since the last addition, land in Other, it proposes up to 3 more.
 
-Each category names a problem people are having, not a subject or a feature.
+What categories are based on is the topic's **Category rule**, on its Prompts tab.
+By default each category names a problem people are having, not a subject or a
+feature; another topic can use a different rule.
 
 On its own, the app only ever adds categories. On the topic's Settings tab you can rename one or
 edit its description (its history continues under the new name), add your
@@ -222,8 +224,8 @@ In development every variable is optional, so the server boots without them;
 the fetch job reports which credentials are missing. In production
 (`LOCO_ENV=production`) the server refuses to start if a required one is unset.
 
-Each topic's prompts (the instructions, the message sent with each item, and
-the description of each output field) are edited on the **Prompts** tab.
+Each topic's prompts (the instructions, the message sent with each item, the
+category rule, and the description of each output field) are edited on the **Prompts** tab.
 The built-in text is the default and works for any topic; a saved edit is
 stored in `prompts` for that topic and used from the next fetch on, and
 **Reset to default** removes it. The privacy rules

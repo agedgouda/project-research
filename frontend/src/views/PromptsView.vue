@@ -51,7 +51,7 @@ const reset = (p) => run(p, () => api.resetPrompt(props.topic.id, p.key), 'Reset
 
 <template>
   <p class="muted small">
-    The prompts sent to the AI for each item of <strong>{{ topic.name }}</strong>. {topic} becomes the topic's
+    The prompts sent to the AI for <strong>{{ topic.name }}</strong>. {topic} becomes the topic's
     name. A saved change is used from the next fetch on; summaries already saved are not changed.
   </p>
   <p v-if="error" class="error">{{ error }}</p>
@@ -72,7 +72,7 @@ const reset = (p) => run(p, () => api.resetPrompt(props.topic.id, p.key), 'Reset
       <textarea
         :id="`prompt-${p.key}`"
         v-model="drafts[p.key]"
-        :rows="p.key === 'instructions' ? 16 : 3"
+        :rows="p.key === 'instructions' ? 16 : p.key === 'category_rule' ? 6 : 3"
       ></textarea>
       <div class="prompt-actions">
         <button class="btn btn-primary" :disabled="busy[p.key] || !changed(p)" @click="save(p)">

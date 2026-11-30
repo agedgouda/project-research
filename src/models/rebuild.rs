@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use super::{
     ai::Ai,
-    classifier,
+    classifier, prompts,
     settings::Settings,
     summaries,
     topic_categories::{self, CategoryParams, FIRST_SET, MAX_THEMES},
@@ -94,7 +94,7 @@ pub async fn run(ctx: &AppContext, topic_id: i64) {
 /// What the AI sees of a summary.
 fn describe(s: &summaries::Model) -> String {
     format!(
-        "Main problem: {}. Problems: {}. Summary: {}",
+        "Theme: {}. Pain points: {}. Summary: {}",
         s.theme,
         s.pain_points().join("; "),
         s.summary
@@ -102,19 +102,22 @@ fn describe(s: &summaries::Model) -> String {
 }
 
 /// The line a summary adds to the category proposal.
-fn problem_line(s: &summaries::Model) -> String {
-    let problems = s.pain_points().join("; ");
-    match (s.theme.is_empty(), problems.is_empty()) {
+fn theme_line(s: &summaries::Model) -> String {
+    let pains = s.pain_points().join("; ");
+    match (s.theme.is_empty(), pains.is_empty()) {
         (true, true) => s.summary.clone(),
-        (true, false) => problems,
+        (true, false) => pains,
         (false, true) => s.theme.clone(),
-        (false, false) => format!("{} ({problems})", s.theme),
+        (false, false) => format!("{} ({pains})", s.theme),
     }
 }
 
 async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<(usize, usize)> {
     let topic = topics::Model::find_by_id(&ctx.db, topic_id).await?;
     let ai = Ai::new(&Settings::from_context(ctx)?)?;
+    let rule = prompts::Model::current(&ctx.db, topic.id, &topic.name)
+        .await?
+        .get(prompts::CATEGORY_RULE);
     let saved = summaries::Entity::find()
         .filter(summaries::Column::TopicId.eq(topic.id))
         .order_by_desc(summaries::Column::Id)
@@ -130,9 +133,9 @@ async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<(usize, usize)> {
     let lines: Vec<String> = saved
         .iter()
         .take(usize::try_from(MAX_THEMES).unwrap_or(usize::MAX))
-        .map(problem_line)
+        .map(theme_line)
         .collect();
-    let proposed = classifier::propose_categories(&ai, &topic.name, &[], &lines, FIRST_SET)
+    let proposed = classifier::propose_categories(&ai, &topic.name, &rule, &[], &lines, FIRST_SET)
         .await
         .map_err(failed)?;
     let mut set: Vec<CategoryParams> = Vec::new();
@@ -150,7 +153,7 @@ async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<(usize, usize)> {
     }
     if set.is_empty() {
         return Err(Error::Message(
-            "the AI found no problems shared by several summaries".to_string(),
+            "the AI found no categories that cover several summaries".to_string(),
         ));
     }
 
@@ -161,7 +164,7 @@ async fn rebuild(ctx: &AppContext, topic_id: i64) -> Result<(usize, usize)> {
     let mut sorted: Vec<(i64, Option<usize>)> = Vec::with_capacity(saved.len());
     for batch in saved.chunks(BATCH) {
         let texts: Vec<String> = batch.iter().map(describe).collect();
-        let picks = classifier::sort_by_problem(&ai, &topic.name, &choices, &texts)
+        let picks = classifier::sort_summaries(&ai, &topic.name, &rule, &choices, &texts)
             .await
             .map_err(failed)?;
         sorted.extend(batch.iter().map(|s| s.id).zip(picks));
