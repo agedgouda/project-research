@@ -87,6 +87,18 @@ async fn lists_and_searches_summaries() {
         assert_eq!(body["total_items"], 1);
         assert_eq!(body["items"][0]["id"], summary.id);
 
+        for (query, found) in [
+            ("tool=asana", 2),
+            ("tool=Asan", 0),
+            ("tool=ASANA&since=2026-11-11&until=2026-11-11", 1),
+        ] {
+            let res = request
+                .get(&format!("/internal/summaries?{query}"))
+                .add_cookie(cookie.clone())
+                .await;
+            assert_eq!(res.json::<Value>()["total_items"], found, "{query}");
+        }
+
         let res = request
             .get("/internal/summaries?until=2026-11-10")
             .add_cookie(cookie.clone())
@@ -141,6 +153,18 @@ async fn lists_and_searches_summaries() {
 
         let path = format!("/internal/summaries/{}", summary.id);
         assert_eq!(request.delete(&path).await.status_code(), 401);
+        let bulk = "/internal/summaries/bulk-delete";
+        let res = request
+            .post(bulk)
+            .json(&json!({ "ids": [summary.id] }))
+            .await;
+        assert_eq!(res.status_code(), 401);
+        let res = request
+            .post(bulk)
+            .add_cookie(cookie.clone())
+            .json(&json!({ "ids": [i64::MAX] }))
+            .await;
+        assert_eq!(res.json::<Value>()["deleted"], 0);
 
         let place = format!("{path}/category");
         let body = json!({ "category": "no_tool" });

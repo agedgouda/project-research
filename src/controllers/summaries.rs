@@ -75,6 +75,29 @@ async fn remove(
 }
 
 #[derive(Debug, Deserialize)]
+pub struct BulkDeleteParams {
+    pub ids: Vec<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BulkDeleted {
+    pub deleted: u64,
+}
+
+/// The "Delete selected" button on the list.
+#[debug_handler]
+async fn remove_many(
+    CurrentUser(_operator): CurrentUser<String>,
+    State(ctx): State<AppContext>,
+    Json(params): Json<BulkDeleteParams>,
+) -> Result<Response> {
+    let deleted = summaries::Model::remove_many(&ctx.db, &params.ids)
+        .await
+        .map_err(bad_request)?;
+    format::json(BulkDeleted { deleted })
+}
+
+#[derive(Debug, Deserialize)]
 pub struct PlaceParams {
     pub category: String,
 }
@@ -170,6 +193,7 @@ pub fn routes() -> Routes {
     Routes::new()
         .prefix("/internal")
         .add("/summaries", get(list))
+        .add("/summaries/bulk-delete", post(remove_many))
         .add("/summaries/{id}", get(show))
         .add("/summaries/{id}", delete(remove))
         .add("/summaries/{id}/category", put(place))

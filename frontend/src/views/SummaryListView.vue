@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
 import CategorySelect from './CategorySelect.vue'
@@ -17,13 +17,14 @@ const props = defineProps({ topic: { type: Object, required: true } })
 const route = useRoute()
 const router = useRouter()
 
-const FILTER_KEYS = ['min_relevance', 'source', 'community', 'category', 'since', 'until', 'q', 'page']
+const FILTER_KEYS = ['min_relevance', 'source', 'community', 'category', 'tool', 'since', 'until', 'q', 'page']
 
 const filters = reactive({
   min_relevance: '',
   source: '',
   community: '',
   category: '',
+  tool: '',
   since: '',
   until: '',
   q: '',
@@ -59,6 +60,61 @@ async function load() {
   }
 }
 
+// ---- bulk delete ------------------------------------------------------------
+
+// The ticked summaries, all on the page shown.
+const selected = ref([])
+const asking = ref(false)
+const deleting = ref(false)
+let askTimer
+
+const allSelected = computed(
+  () => result.value.items.length > 0 && selected.value.length === result.value.items.length,
+)
+
+function toggleAll() {
+  selected.value = allSelected.value ? [] : result.value.items.map((i) => i.id)
+}
+
+// Ticking another row takes back the first click, so the count confirmed is
+// always the count shown. Rows no longer listed are unticked.
+watch(selected, () => {
+  clearTimeout(askTimer)
+  asking.value = false
+})
+watch(
+  () => result.value.items,
+  (items) => {
+    const shown = new Set(items.map((i) => i.id))
+    selected.value = selected.value.filter((id) => shown.has(id))
+  },
+)
+
+// The first click only asks; the second deletes.
+async function deleteSelected() {
+  clearTimeout(askTimer)
+  if (!asking.value) {
+    asking.value = true
+    askTimer = setTimeout(() => (asking.value = false), 4000)
+    return
+  }
+  deleting.value = true
+  try {
+    await api.deleteSummaries(selected.value)
+    selected.value = []
+    await load()
+    // The last page may be gone now.
+    if (filters.page > 1 && !result.value.items.length) goToPage(Math.max(1, result.value.total_pages))
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    deleting.value = false
+    asking.value = false
+  }
+}
+
+onBeforeUnmount(() => clearTimeout(askTimer))
+
 let searchTimer
 function applyFilters({ debounce = false, keepPage = false } = {}) {
   if (!keepPage) filters.page = 1
@@ -80,6 +136,7 @@ function resetFilters() {
     source: '',
   community: '',
     category: '',
+    tool: '',
     since: '',
     until: '',
     q: '',
@@ -161,6 +218,12 @@ onMounted(async () => {
           <option value="other">Other</option>
         </select>
       </label>
+      <label v-if="filters.tool">
+        Tool
+        <button class="btn btn-ghost" title="Show all tools" @click="filters.tool = ''; applyFilters()">
+          {{ filters.tool }} ✕
+        </button>
+      </label>
       <label>
         From
         <input v-model="filters.since" type="date" @change="applyFilters()" />
@@ -179,10 +242,26 @@ onMounted(async () => {
     <div class="table-meta muted small">
       <span>{{ result.total_items }} {{ result.total_items === 1 ? 'summary' : 'summaries' }}</span>
       <span v-if="loading">Loading…</span>
+      <span v-if="selected.length" class="bulk">
+        {{ selected.length }} selected
+        <button class="btn btn-ghost" :class="{ error: asking }" :disabled="deleting || loading" @click="deleteSelected">
+          {{ deleting ? 'Deleting…' : asking ? `Really delete ${selected.length}?` : 'Delete selected' }}
+        </button>
+        <button class="btn btn-ghost" :disabled="deleting" @click="selected = []">Clear selection</button>
+      </span>
     </div>
     <table class="data">
       <thead>
         <tr>
+          <th>
+            <input
+              type="checkbox"
+              aria-label="Select all on this page"
+              :checked="allSelected"
+              :indeterminate="selected.length > 0 && !allSelected"
+              @change="toggleAll"
+            />
+          </th>
           <th class="col-date">Date</th>
           <th class="col-sub">Source</th>
           <th>Summary</th>
@@ -199,6 +278,9 @@ onMounted(async () => {
           class="summary-row"
           @click="router.push({ name: 'summary', params: { id: item.id } })"
         >
+          <td @click.stop>
+            <input v-model="selected" type="checkbox" :value="item.id" aria-label="Select this summary" />
+          </td>
           <td class="col-date" :title="formatDate(item.posted_at)">{{ timeAgo(item.posted_at) }}</td>
           <td class="col-sub">
             {{ sourceLabel(item.source) }}
@@ -224,7 +306,7 @@ onMounted(async () => {
           <td><DeleteSummaryButton :id="item.id" @deleted="load" @failed="error = $event" /></td>
         </tr>
         <tr v-if="!loading && result.items.length === 0">
-          <td colspan="7" class="empty muted">No summaries match these filters.</td>
+          <td colspan="8" class="empty muted">No summaries match these filters.</td>
         </tr>
       </tbody>
     </table>
@@ -235,3 +317,7 @@ onMounted(async () => {
     </div>
   </section>
 </template>
+
+<style scoped>
+.bulk { display: inline-flex; align-items: center; gap: 8px; }
+</style>

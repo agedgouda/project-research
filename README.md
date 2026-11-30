@@ -581,6 +581,7 @@ Lists summaries, newest first (by post time).
 | `min_relevance` | integer 1-10 | Relevance at least this |
 | `category` | string | Only this category key of the topic, or `other` |
 | `source` | string | Only this source, e.g. `reddit` |
+| `tool` | string | Only summaries naming this tool (whole name, any case) |
 | `community` | string | Exact community name, e.g. the subreddit `agency` |
 | `since` | ISO date or RFC 3339 timestamp | Posted at or after this, e.g. `2026-11-01` or `2026-11-01T09:00:00Z` |
 | `limit` | integer | Page size, default 50, max 200 |

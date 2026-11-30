@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use loco_rs::prelude::*;
+use sea_orm::sea_query::{Expr, ExprTrait, Func};
 use serde::{Deserialize, Serialize};
 
 pub use super::_entities::summaries::{self, ActiveModel, Column, Entity, Model};
@@ -12,6 +13,9 @@ use super::{
     topic_categories::{self, OTHER},
 };
 pub type Summaries = Entity;
+
+/// Most summaries deleted in one request.
+const MAX_BULK: usize = 500;
 
 /// Filters shared by the web list and the public API. Every field is
 /// optional; absent means "don't filter on this".
@@ -32,6 +36,9 @@ pub struct SummaryFilter {
     /// The community within the source, e.g. the subreddit for Reddit.
     #[serde(default, deserialize_with = "empty_as_none")]
     pub community: Option<String>,
+    /// The tool named in the summary, whole name in any case.
+    #[serde(default, deserialize_with = "empty_as_none")]
+    pub tool: Option<String>,
     /// ISO date (`2026-11-01`) or RFC 3339 timestamp; inclusive.
     #[serde(default, deserialize_with = "empty_as_none")]
     pub since: Option<String>,
@@ -100,6 +107,10 @@ impl SummaryFilter {
         if let Some(community) = &self.community {
             cond = cond.add(Column::Community.eq(community.as_str()));
         }
+        if let Some(tool) = &self.tool {
+            let name = Func::lower(Expr::col((Entity, Column::CurrentTool)));
+            cond = cond.add(ExprTrait::eq(name, tool.trim().to_ascii_lowercase()));
+        }
         if let Some(since) = &self.since {
             let since: DateTimeWithTimeZone = parse_bound(since, false)?.into();
             cond = cond.add(Column::PostedAt.gte(since));
@@ -158,6 +169,24 @@ impl Model {
     pub async fn remove(db: &DatabaseConnection, id: i64) -> ModelResult<()> {
         Self::find_by_id(db, id).await?.delete(db).await?;
         Ok(())
+    }
+
+    /// Deletes several summaries for good and returns how many there were.
+    /// Their items stay marked as seen. Ids that no longer exist are ignored.
+    ///
+    /// # Errors
+    /// `ModelError::Message` for too many ids at once, or on database errors.
+    pub async fn remove_many(db: &DatabaseConnection, ids: &[i64]) -> ModelResult<u64> {
+        if ids.len() > MAX_BULK {
+            return Err(ModelError::Message(format!(
+                "delete at most {MAX_BULK} summaries at once"
+            )));
+        }
+        let res = Entity::delete_many()
+            .filter(Column::Id.is_in(ids.iter().copied()))
+            .exec(db)
+            .await?;
+        Ok(res.rows_affected)
     }
 
     /// Files a summary under a category picked by a person. A rebuild leaves

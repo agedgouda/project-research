@@ -50,6 +50,7 @@ export const api = {
   listSummaries: (params) => request('GET', `/internal/summaries${query(params)}`),
   getSummary: (id) => request('GET', `/internal/summaries/${id}`),
   placeSummary: (id, category) => request('PUT', `/internal/summaries/${id}/category`, { category }),
+  deleteSummaries: (ids) => request('POST', '/internal/summaries/bulk-delete', { ids }),
   deleteSummary: (id) => request('DELETE', `/internal/summaries/${id}`),
   meta: () => request('GET', '/internal/meta'),
   trends: (params) => request('GET', `/internal/trends${query(params)}`),

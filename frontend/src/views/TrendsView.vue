@@ -168,18 +168,25 @@ const momentum = computed(() => {
 
     <section v-if="data" class="card">
       <h2>Summaries by category</h2>
+      <p class="muted small">Click one to see its summaries.</p>
       <ul class="bar-list category-bars">
         <li v-for="c in categories" :key="c.key" :title="`${c.label}: ${c.count} of ${data.total} summaries (${c.share}%)`">
-          <span class="bar-name">{{ c.label }}</span>
-          <span class="bar-track">
-            <span
-              v-if="c.count"
-              class="bar-fill"
-              :class="{ 'bar-other': c.key === 'other' }"
-              :style="{ width: `${c.pct}%` }"
-            ></span>
-          </span>
-          <span class="bar-value">{{ c.count }} <span class="muted small">{{ c.share }}%</span></span>
+          <a
+            class="bar-row"
+            href="#"
+            @click.prevent="emit('show-summaries', { category: c.key, since: data.since, until: data.until })"
+          >
+            <span class="bar-name">{{ c.label }}</span>
+            <span class="bar-track">
+              <span
+                v-if="c.count"
+                class="bar-fill"
+                :class="{ 'bar-other': c.key === 'other' }"
+                :style="{ width: `${c.pct}%` }"
+              ></span>
+            </span>
+            <span class="bar-value">{{ c.count }} <span class="muted small">{{ c.share }}%</span></span>
+          </a>
         </li>
       </ul>
       <p v-if="data.total === 0" class="muted">No summaries in this period yet.</p>
@@ -187,13 +194,19 @@ const momentum = computed(() => {
 
     <div class="trend-lists">
       <section class="card">
-        <h2>Tools people are leaving</h2>
-        <p class="muted small">The current tool named in each summary, most mentioned first.</p>
+        <h2>Tools mentioned</h2>
+        <p class="muted small">The tool named in each summary, most mentioned first. Click one to see its summaries.</p>
         <ul v-if="tools.length" class="bar-list">
           <li v-for="t in tools" :key="t.name">
-            <span class="bar-name">{{ t.name }}</span>
-            <span class="bar-track"><span class="bar-fill" :style="{ width: `${t.pct}%` }"></span></span>
-            <span class="bar-value">{{ t.count }}</span>
+            <a
+              class="bar-row"
+              href="#"
+              @click.prevent="emit('show-summaries', { tool: t.name, since: data.since, until: data.until })"
+            >
+              <span class="bar-name">{{ t.name }}</span>
+              <span class="bar-track"><span class="bar-fill" :style="{ width: `${t.pct}%` }"></span></span>
+              <span class="bar-value">{{ t.count }}</span>
+            </a>
           </li>
         </ul>
         <p v-else class="muted">No tools named in this period.</p>
@@ -201,19 +214,26 @@ const momentum = computed(() => {
 
       <section class="card">
         <h2>Where the content comes from</h2>
-        <p class="muted small">Summaries per community.</p>
+        <p class="muted small">Summaries per community. Click one to see its summaries.</p>
         <ul v-if="communities.length" class="bar-list">
           <li v-for="c in communities" :key="`${c.source}/${c.community}`">
             <a
-              class="bar-name"
+              class="bar-row"
               href="#"
               :title="sourceLabel(c.source)"
-              @click.prevent="emit('show-summaries', { source: c.source, community: c.community })"
+              @click.prevent="
+                emit('show-summaries', {
+                  source: c.source,
+                  community: c.community,
+                  since: data.since,
+                  until: data.until,
+                })
+              "
             >
-              {{ communityLabel(c.source, c.community) }}
+              <span class="bar-name">{{ communityLabel(c.source, c.community) }}</span>
+              <span class="bar-track"><span class="bar-fill" :style="{ width: `${c.pct}%` }"></span></span>
+              <span class="bar-value">{{ c.count }}</span>
             </a>
-            <span class="bar-track"><span class="bar-fill" :style="{ width: `${c.pct}%` }"></span></span>
-            <span class="bar-value">{{ c.count }}</span>
           </li>
         </ul>
         <p v-else class="muted">No summaries in this period.</p>
@@ -252,6 +272,11 @@ const momentum = computed(() => {
 .trend-lists p { margin: 0 0 10px; }
 .bar-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .bar-list li { display: grid; grid-template-columns: minmax(90px, 30%) 1fr 32px; align-items: center; gap: 10px; }
+.bar-list .bar-row {
+  grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
+  color: inherit; text-decoration: none;
+}
+.bar-row:hover .bar-name { text-decoration: underline; }
 .bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .bar-track { height: 10px; }
 .bar-fill { display: block; height: 100%; min-width: 4px; background: var(--series-single); border-radius: 0 4px 4px 0; }
