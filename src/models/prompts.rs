@@ -1,4 +1,4 @@
-//! The text sent to Claude to summarise each item, per topic, editable from
+//! The text sent to the AI to summarise each item, per topic, editable from
 //! the web pages. The defaults live here in code and work for any topic
 //! (`{topic}` becomes the topic's name); a row in `prompts` replaces one
 //! default for one topic, and deleting the row restores it.

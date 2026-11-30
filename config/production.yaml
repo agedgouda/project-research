@@ -4,13 +4,16 @@
 # `default` refuses to boot when X is unset, which beats running with an
 # empty password or key.
 #
-# Required: DATABASE_URL, HOST, SESSION_SECRET, ANTHROPIC_API_KEY,
-# APP_LOGIN_PASSWORD, APP_API_KEY, ID_HASH_KEY.
+# Required: DATABASE_URL, HOST, SESSION_SECRET,
+# APP_LOGIN_PASSWORD, APP_API_KEY, ID_HASH_KEY, and the API key of the chosen
+# AI_PROVIDER (OPENAI_API_KEY unless AI_PROVIDER says otherwise; fetches stop
+# with an error without it).
 # Optional: REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET (Reddit is read only
 # when both are set), REDDIT_USER_AGENT, CORS_ALLOWED_ORIGINS,
 # FETCH_INTERVAL_MINUTES, REDDIT_USERNAME, GITHUB_TOKEN (GitHub is read only
 # when set), BLUESKY_HANDLE and BLUESKY_APP_PASSWORD,
-# REDDIT_PASSWORD, ANTHROPIC_MODEL, PORT, BINDING, LOG_LEVEL.
+# REDDIT_PASSWORD, AI_PROVIDER, OPENAI_API_KEY, OPENAI_MODEL, GEMINI_API_KEY,
+# GEMINI_MODEL, ANTHROPIC_API_KEY, ANTHROPIC_MODEL, PORT, BINDING, LOG_LEVEL.
 
 logger:
   enable: true
@@ -97,11 +100,23 @@ settings:
     token: '<%= get_env(name="GITHUB_TOKEN", default="") %>'
     lookback_days: 2
     max_pages: 2
-  # Most keyword matches one source sends to Claude per run; the rest wait.
+  # Most keyword matches one source sends to the AI per run; the rest wait.
   max_classified_per_source: 100
+  # The AI service that writes the summaries: openai (default), gemini or
+  # anthropic. An empty model means that service's default. Use a paid Gemini
+  # account: Google may use content sent on its free tier.
+  ai_provider: '<%= get_env(name="AI_PROVIDER", default="") %>'
+  openai:
+    api_key: '<%= get_env(name="OPENAI_API_KEY", default="") %>'
+    model: '<%= get_env(name="OPENAI_MODEL", default="") %>'
+    effort: low
+  gemini:
+    api_key: '<%= get_env(name="GEMINI_API_KEY", default="") %>'
+    model: '<%= get_env(name="GEMINI_MODEL", default="") %>'
+    effort: low
   anthropic:
-    api_key: '<%= get_env(name="ANTHROPIC_API_KEY") %>'
-    model: '<%= get_env(name="ANTHROPIC_MODEL", default="claude-haiku-5-5") %>'
+    api_key: '<%= get_env(name="ANTHROPIC_API_KEY", default="") %>'
+    model: '<%= get_env(name="ANTHROPIC_MODEL", default="") %>'
     effort: low
   # Reddit item ids are stored only as an HMAC hash with this key, so stored
   # rows cannot be traced back to a post. Changing it re-processes items once.

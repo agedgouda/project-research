@@ -55,7 +55,7 @@ settings:
     enabled: false
   anthropic:
     api_key: ''
-    model: claude-haiku-5-5
+    model: ''
     effort: low
   # Reddit item ids are stored only as an HMAC hash with this key, so stored
   # rows cannot be traced back to a post. Changing it re-processes items once.

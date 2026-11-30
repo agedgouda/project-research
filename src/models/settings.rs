@@ -15,11 +15,19 @@ pub struct Settings {
     pub bluesky: BlueskySettings,
     #[serde(default)]
     pub github: GitHubSettings,
-    pub anthropic: AnthropicSettings,
+    /// `openai`, `gemini` or `anthropic`. Empty means `openai`.
+    #[serde(default)]
+    pub ai_provider: String,
+    #[serde(default)]
+    pub openai: AiSettings,
+    #[serde(default)]
+    pub gemini: AiSettings,
+    #[serde(default)]
+    pub anthropic: AiSettings,
     pub access: AccessSettings,
     #[serde(default)]
     pub privacy: PrivacySettings,
-    /// Most items any one source sends to Claude per run. The rest wait for
+    /// Most items any one source sends to the AI per run. The rest wait for
     /// the next run, so a flood of search results cannot run up cost.
     #[serde(default = "default_max_classified")]
     pub max_classified_per_source: u64,
@@ -76,13 +84,24 @@ impl Default for HackerNewsSettings {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct AnthropicSettings {
+pub struct AiSettings {
     #[serde(default)]
     pub api_key: String,
-    #[serde(default = "default_model")]
+    /// Empty means the provider's default model.
+    #[serde(default)]
     pub model: String,
     #[serde(default = "default_effort")]
     pub effort: String,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            api_key: String::new(),
+            model: String::new(),
+            effort: default_effort(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -196,10 +215,6 @@ const fn default_hn_pages() -> u32 {
 
 fn default_user_agent() -> String {
     "research-project/0.1 (read-only content research)".to_string()
-}
-
-fn default_model() -> String {
-    "claude-haiku-5-5".to_string()
 }
 
 fn default_effort() -> String {

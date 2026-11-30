@@ -4,7 +4,7 @@
 //! them; the app never changes or removes a category itself.
 //!
 //! Changes apply going forward, except a merge, which also moves the
-//! merged category's existing summaries (a database update, no Claude call).
+//! merged category's existing summaries (a database update, no AI call).
 
 use loco_rs::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 pub use super::_entities::topic_categories::{ActiveModel, Column, Entity, Model};
 use super::{
     _entities::{summaries, topics},
-    classifier::{self, CategoryChoice, Claude},
+    ai::Ai,
+    classifier::{self, CategoryChoice},
 };
 pub type TopicCategories = Entity;
 
@@ -308,10 +309,10 @@ impl Model {
     /// never changed or removed. Returns the categories added.
     ///
     /// # Errors
-    /// On database errors. A failed Claude call is logged and adds nothing.
+    /// On database errors. A failed AI call is logged and adds nothing.
     pub async fn discover(
         db: &DatabaseConnection,
-        claude: &Claude,
+        ai: &Ai,
         topic: &topics::Model,
     ) -> ModelResult<Vec<Self>> {
         let all = Self::all_for(db, topic.id).await?;
@@ -347,21 +348,14 @@ impl Model {
         } else {
             LATER_SET
         };
-        let proposed = match classifier::propose_categories(
-            claude,
-            &topic.name,
-            &existing,
-            &themes,
-            max,
-        )
-        .await
-        {
-            Ok(p) => p,
-            Err(err) => {
-                tracing::warn!(topic_id = topic.id, error = %err, "category proposal failed");
-                return Ok(vec![]);
-            }
-        };
+        let proposed =
+            match classifier::propose_categories(ai, &topic.name, &existing, &themes, max).await {
+                Ok(p) => p,
+                Err(err) => {
+                    tracing::warn!(topic_id = topic.id, error = %err, "category proposal failed");
+                    return Ok(vec![]);
+                }
+            };
         let mut added = Vec::new();
         for p in proposed {
             if all

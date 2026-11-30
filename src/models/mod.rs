@@ -1,4 +1,5 @@
 pub mod _entities;
+pub mod ai;
 pub mod classifier;
 pub mod fetch_run;
 pub mod keywords;

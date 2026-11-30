@@ -15,10 +15,10 @@ topic has its own page with **Summaries**, **Trends**, **Prompts** and
 topic's page. A topic's settings are:
 
 - **Keywords:** plain phrases (whole words, any case) or regular expressions
-  starting with `re:`. Only items that match one are sent to Claude.
+  starting with `re:`. Only items that match one are sent to the AI.
 - **Sources:** which of Reddit, Hacker News, Bluesky and GitHub it reads, and
   for Reddit, which subreddits.
-- **Prompts:** the text sent to Claude, on the topic's **Prompts** tab.
+- **Prompts:** the text sent to the AI, on the topic's **Prompts** tab.
   `{topic}` becomes the topic's name.
 - **Categories:** see below.
 - **On/off:** a topic that is off is not fetched; its summaries stay.
@@ -33,7 +33,7 @@ Every summary gets a category and a short, general **theme** (e.g. "too many
 settings for a small team"). A new topic starts with no categories, so its
 summaries are filed under **Other**. After each run, for each topic:
 
-- once at least 20 summaries sit in Other, Claude groups their themes into
+- once at least 20 summaries sit in Other, the AI groups their themes into
   up to 8 categories, which are added automatically;
 - after that, when at least 20 new summaries, and 15% or more of those saved
   since the last addition, land in Other, it proposes up to 3 more.
@@ -66,7 +66,7 @@ never filed by repository, because a repository's owner is often a person.
 
 Searching broad keywords can return many results, and every result matches a
 keyword. `settings.max_classified_per_source` (default 100) caps how many items
-one source sends to Claude per run; the rest are left for the next run and
+one source sends to the AI per run; the rest are left for the next run and
 counted as "left for the next run" in the fetch report.
 
 A source runs only when it is set up: Hacker News and Bluesky when their
@@ -85,7 +85,7 @@ How it works:
 1. Every 20 minutes (configurable), a job reads the newest posts and comments
    from every enabled source.
 2. Each topic's keywords drop everything unlikely to be relevant to it.
-3. Each match is summarised by Claude (`claude-haiku-5-5`) for that topic:
+3. Each match is summarised by the chosen AI service (OpenAI, Gemini or Claude) for that topic:
    one of the topic's categories (or `other`, or `not_relevant`), a theme,
    the product it is about, pain points, a market segment, a team size band,
    a 1-10 relevance score and a short summary.
@@ -128,7 +128,7 @@ The app stores nothing that can identify or lead back to a person on any source:
   locations, contact details, links or quotes. It is then scrubbed in code
   for emails, links, `u/` and `@` handles and phone numbers.
 - **Logs** contain no usernames or ids.
-- **Post text** is sent to the Claude API to be classified, and is then
+- **Post text** is sent to the chosen AI service (OpenAI, Gemini or Claude) to be classified, and is then
   discarded.
 
 The trade-off: a summary cannot be opened on its source from the app. It is an
@@ -190,7 +190,12 @@ Skip this to run with Hacker News only.
 | `REDDIT_USERNAME`, `REDDIT_PASSWORD` | no | Use the password grant instead of app-only OAuth |
 | `GITHUB_TOKEN` | no | GitHub token; GitHub is read only when set. Needs no permissions beyond public read |
 | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | no | Sign in to Bluesky with an app password instead of the public API |
-| `ANTHROPIC_API_KEY` | yes | Claude API key |
+| `AI_PROVIDER` | no | `openai` (default), `gemini` or `anthropic` |
+| `OPENAI_API_KEY` | if chosen | OpenAI API key |
+| `OPENAI_MODEL` | no | Defaults to `gpt-5.2` |
+| `GEMINI_API_KEY` | if chosen | Gemini API key. Use a paid account: Google may use content sent on its free tier |
+| `GEMINI_MODEL` | no | Defaults to `gemini-3.8-flash`. Needs Gemini 3 or later |
+| `ANTHROPIC_API_KEY` | if chosen | Claude API key |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-haiku-5-5` |
 | `APP_LOGIN_PASSWORD` | yes | Password for the web pages. Empty means nobody can sign in |
 | `APP_API_KEY` | yes | Bearer key for `/api/complaints`. Empty means every API request is refused |
@@ -363,6 +368,9 @@ REDDIT_USER_AGENT="server:project-research:v0.1.0 (by /u/your_username)"
 GITHUB_TOKEN=
 BLUESKY_HANDLE=
 BLUESKY_APP_PASSWORD=
+AI_PROVIDER=openai
+OPENAI_API_KEY=
+GEMINI_API_KEY=
 ANTHROPIC_API_KEY=
 
 CORS_ALLOWED_ORIGINS=
@@ -625,7 +633,8 @@ src/models/sources/reddit.rs Reddit API client (OAuth, rate limiting)
 src/models/sources/hackernews.rs Hacker News API client
 src/models/sources/bluesky.rs Bluesky search client
 src/models/sources/github.rs GitHub issue and discussion search client
-src/models/classifier.rs     Claude classification with structured JSON output
+src/models/ai.rs             the AI services: OpenAI, Gemini, Claude
+src/models/classifier.rs     classification with structured JSON output
 src/models/prompts.rs        default prompt text and saved edits, per topic
 src/models/topics.rs         topics: keywords, sources, subreddits
 src/models/topic_categories.rs categories, and adding them from themes

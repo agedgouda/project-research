@@ -16,7 +16,8 @@ use std::collections::HashMap;
 use loco_rs::prelude::*;
 
 use super::{
-    classifier::{CategoryChoice, Classifier, ClassifyError, Claude},
+    ai::Ai,
+    classifier::{CategoryChoice, Classifier, ClassifyError},
     keywords::KeywordFilter,
     privacy::hash_item_id,
     prompts,
@@ -67,7 +68,7 @@ struct Run<'a> {
 /// Runs one fetch pass.
 ///
 /// # Errors
-/// When no source or topic is enabled, Anthropic is not configured, or the
+/// When no source or topic is enabled, the AI service is not configured, or the
 /// database fails.
 pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
     let settings = Settings::from_context(ctx)?;
@@ -81,7 +82,7 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
     for reason in &skipped {
         tracing::info!(reason = %reason, "source skipped");
     }
-    let claude = Claude::new(&settings.anthropic)?;
+    let ai = Ai::new(&settings)?;
     if settings.privacy.id_hash_key.is_empty() {
         tracing::warn!("ID_HASH_KEY is not set; item hashes are unkeyed");
     }
@@ -107,7 +108,7 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
                 .map(CategoryChoice::from)
                 .collect();
         topic_runs.push(TopicRun {
-            classifier: Classifier::new(claude.clone(), prompts, categories),
+            classifier: Classifier::new(ai.clone(), prompts, categories),
             filter,
             topic,
             sent: HashMap::new(),
@@ -139,7 +140,13 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
         consecutive_failures: 0,
     };
     let names: Vec<&str> = clients.iter().map(SourceClient::name).collect();
-    tracing::info!(sources = ?names, topics = run.topics.len(), "content fetch started");
+    tracing::info!(
+        sources = ?names,
+        topics = run.topics.len(),
+        ai = ai.provider().name(),
+        model = ai.model(),
+        "content fetch started"
+    );
 
     let topic_models: Vec<topics::Model> = run.topics.iter().map(|t| t.topic.clone()).collect();
     'outer: for client in &mut clients {
@@ -156,7 +163,7 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
     }
 
     for t in &run.topics {
-        let added = topic_categories::Model::discover(&ctx.db, &claude, &t.topic).await?;
+        let added = topic_categories::Model::discover(&ctx.db, &ai, &t.topic).await?;
         run.report.categories_added += added.len() as u64;
     }
 

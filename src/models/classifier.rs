@@ -1,31 +1,20 @@
-//! Summarises a post or comment for one topic with the Claude Messages API,
-//! and proposes new categories from summaries' themes.
+//! Summarises a post or comment for one topic with the chosen AI service
+//! (see [`super::ai`]), and proposes new categories from summaries' themes.
 //!
-//! There is no official Anthropic SDK for Rust, so this calls the HTTP API
-//! directly and constrains the reply with structured outputs
-//! (`output_config.format`), which guarantees JSON matching the schema.
-//!
-//! The post text is sent to the API for classification and then discarded;
+//! The post text is sent to that service for classification and then discarded;
 //! only the scrubbed, anonymous summary of the content is kept.
 
-use std::time::Duration;
-
-use loco_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{
+    ai::Ai,
     privacy::{scrub, scrub_opt},
     prompts::{self, PromptSet},
-    settings::AnthropicSettings,
     sources::{ItemKind, SourceItem},
     topic_categories::{NOT_RELEVANT, OTHER},
 };
 
-const MESSAGES_URL: &str = "https://api.anthropic.com/v1/messages";
-const API_VERSION: &str = "2026-10-21";
-/// Room for adaptive thinking plus the JSON answer.
-const MAX_TOKENS: u32 = 4096;
 /// Long posts are rare; cap what is sent so one wall of text cannot run up cost.
 const MAX_BODY_CHARS: usize = 12_000;
 /// Themes are short; anything longer is cut.
@@ -259,125 +248,22 @@ fn user_message(item: &SourceItem, p: &PromptSet) -> String {
     )
 }
 
-/// The JSON text of a structured-output reply.
-fn answer_text(body: &Value) -> std::result::Result<&str, ClassifyError> {
-    match body.get("stop_reason").and_then(Value::as_str) {
-        Some("refusal") => {
-            let category = body
-                .pointer("/stop_details/category")
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            return Err(ClassifyError::Refused(category));
-        }
-        Some("max_tokens") => {
-            return Err(ClassifyError::Failed(
-                "Claude hit max_tokens before finishing".to_string(),
-            ))
-        }
-        _ => {}
-    }
-    // Thinking blocks may come first; the answer is the text block.
-    body.get("content")
-        .and_then(Value::as_array)
-        .and_then(|blocks| {
-            blocks
-                .iter()
-                .find(|b| b.get("type").and_then(Value::as_str) == Some("text"))
-        })
-        .and_then(|b| b.get("text"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| ClassifyError::Failed("Claude returned no text block".to_string()))
-}
-
-/// Pulls the classification out of a Messages API response body.
+/// Reads the classification from the answer's JSON text.
 ///
 /// # Errors
-/// When the model refused, ran out of tokens, or returned no parsable JSON.
+/// When the text is not the expected JSON.
 pub fn parse_response(
-    body: &Value,
+    text: &str,
     allowed: &[String],
 ) -> std::result::Result<Classification, ClassifyError> {
-    let text = answer_text(body)?;
     serde_json::from_str::<Classification>(text)
         .map(|c| c.normalized(allowed))
         .map_err(|e| ClassifyError::Failed(format!("classifier returned invalid JSON: {e}")))
 }
 
-/// A Messages API client that asks for JSON matching a schema.
-#[derive(Clone)]
-pub struct Claude {
-    http: reqwest::Client,
-    settings: AnthropicSettings,
-}
-
-impl Claude {
-    /// # Errors
-    /// When the API key is not configured or the HTTP client cannot be built.
-    pub fn new(settings: &AnthropicSettings) -> Result<Self> {
-        if settings.api_key.is_empty() {
-            return Err(Error::Message(
-                "Anthropic is not configured: set ANTHROPIC_API_KEY".to_string(),
-            ));
-        }
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(120))
-            .build()
-            .map_err(|e| Error::Message(format!("could not build HTTP client: {e}")))?;
-        Ok(Self {
-            http,
-            settings: settings.clone(),
-        })
-    }
-
-    /// Sends one request and returns the raw response body.
-    ///
-    /// # Errors
-    /// [`ClassifyError::Failed`] for network and API failures.
-    pub async fn structured(
-        &self,
-        system: &str,
-        user: &str,
-        schema: Value,
-    ) -> std::result::Result<Value, ClassifyError> {
-        let res = self
-            .http
-            .post(MESSAGES_URL)
-            .header("x-api-key", &self.settings.api_key)
-            .header("anthropic-version", API_VERSION)
-            .json(&json!({
-                "model": self.settings.model,
-                "max_tokens": MAX_TOKENS,
-                "system": system,
-                "output_config": {
-                    "effort": self.settings.effort,
-                    "format": {"type": "json_schema", "schema": schema}
-                },
-                "messages": [{"role": "user", "content": user}]
-            }))
-            .send()
-            .await
-            .map_err(|e| ClassifyError::Failed(format!("Claude API request failed: {e}")))?;
-        let status = res.status();
-        let body: Value = res
-            .json()
-            .await
-            .map_err(|e| ClassifyError::Failed(format!("Claude API returned non-JSON: {e}")))?;
-        if !status.is_success() {
-            let message = body
-                .pointer("/error/message")
-                .and_then(Value::as_str)
-                .unwrap_or("no message");
-            return Err(ClassifyError::Failed(format!(
-                "Claude API returned {status}: {message}"
-            )));
-        }
-        Ok(body)
-    }
-}
-
 /// Summarises items for one topic.
 pub struct Classifier {
-    claude: Claude,
+    ai: Ai,
     prompts: PromptSet,
     categories: Vec<CategoryChoice>,
     allowed: Vec<String>,
@@ -385,10 +271,10 @@ pub struct Classifier {
 
 impl Classifier {
     #[must_use]
-    pub fn new(claude: Claude, prompts: PromptSet, categories: Vec<CategoryChoice>) -> Self {
+    pub fn new(ai: Ai, prompts: PromptSet, categories: Vec<CategoryChoice>) -> Self {
         let allowed = categories.iter().map(|c| c.key.clone()).collect();
         Self {
-            claude,
+            ai,
             prompts,
             categories,
             allowed,
@@ -402,19 +288,19 @@ impl Classifier {
         &self,
         item: &SourceItem,
     ) -> std::result::Result<Classification, ClassifyError> {
-        let body = self
-            .claude
+        let text = self
+            .ai
             .structured(
                 &self.prompts.get(prompts::INSTRUCTIONS),
                 &user_message(item, &self.prompts),
-                schema(&self.prompts, &self.categories),
+                &schema(&self.prompts, &self.categories),
             )
             .await?;
-        parse_response(&body, &self.allowed)
+        parse_response(&text, &self.allowed)
     }
 }
 
-/// A category Claude proposes from themes.
+/// A category the AI proposes from themes.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ProposedCategory {
     pub name: String,
@@ -438,12 +324,12 @@ Names: 2 to 4 words, plain language. Definitions: one sentence saying what \
 content belongs in the category. Never include names of people, companies, \
 handles, links or quotes.";
 
-/// Asks Claude for up to `max` new categories that group `themes`.
+/// Asks the AI for up to `max` new categories that group `themes`.
 ///
 /// # Errors
 /// [`ClassifyError`] for refusals, network, API or parsing failures.
 pub async fn propose_categories(
-    claude: &Claude,
+    ai: &Ai,
     topic: &str,
     existing: &[CategoryChoice],
     themes: &[String],
@@ -488,9 +374,8 @@ pub async fn propose_categories(
             }
         }
     });
-    let body = claude.structured(PROPOSAL_SYSTEM, &user, schema).await?;
-    let text = answer_text(&body)?;
-    let proposal: Proposal = serde_json::from_str(text)
+    let text = ai.structured(PROPOSAL_SYSTEM, &user, &schema).await?;
+    let proposal: Proposal = serde_json::from_str(&text)
         .map_err(|e| ClassifyError::Failed(format!("proposal was not valid JSON: {e}")))?;
     Ok(proposal
         .categories
@@ -507,16 +392,6 @@ pub async fn propose_categories(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn answer(text: &str) -> Value {
-        json!({
-            "stop_reason": "end_turn",
-            "content": [
-                {"type": "thinking", "thinking": ""},
-                {"type": "text", "text": text}
-            ]
-        })
-    }
 
     fn cats() -> Vec<CategoryChoice> {
         vec![CategoryChoice {
@@ -535,7 +410,7 @@ mod tests {
             "summary": "s"
         })
         .to_string();
-        let c = parse_response(&answer(&text), &["too_complex".to_string()]).expect("parses");
+        let c = parse_response(&text, &["too_complex".to_string()]).expect("parses");
         assert_eq!(c.category, "too_complex");
         assert_eq!(c.theme, "too many views for a small team");
         assert_eq!(c.current_tool.as_deref(), Some("ClickUp"));
@@ -553,26 +428,8 @@ mod tests {
             "segment": "unknown", "team_size": "unknown", "relevance": 5, "summary": "s"
         })
         .to_string();
-        let c = parse_response(&answer(&text), &["too_complex".to_string()]).unwrap();
+        let c = parse_response(&text, &["too_complex".to_string()]).unwrap();
         assert_eq!(c.category, OTHER);
-    }
-
-    #[test]
-    fn reports_refusal() {
-        let body = json!({"stop_reason": "refusal", "stop_details": {"category": "general_harms"}, "content": []});
-        assert!(matches!(
-            parse_response(&body, &[]),
-            Err(ClassifyError::Refused(Some(c))) if c == "general_harms"
-        ));
-    }
-
-    #[test]
-    fn rejects_truncated_output() {
-        let body = json!({"stop_reason": "max_tokens", "content": []});
-        assert!(matches!(
-            parse_response(&body, &[]),
-            Err(ClassifyError::Failed(_))
-        ));
     }
 
     #[test]

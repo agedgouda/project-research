@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api } from '../api.js'
 import { formatDateTime } from '../format.js'
 
-// The text sent to Claude for each item. Saved edits are used from the next
+// The text sent to the AI for each item. Saved edits are used from the next
 // fetch on; "Reset to default" goes back to the built-in text.
 const props = defineProps({ topic: { type: Object, required: true } })
 const prompts = ref([])
@@ -51,7 +51,7 @@ const reset = (p) => run(p, () => api.resetPrompt(props.topic.id, p.key), 'Reset
 
 <template>
   <p class="muted small">
-    The prompts sent to Claude for each item of <strong>{{ topic.name }}</strong>. {topic} becomes the topic's
+    The prompts sent to the AI for each item of <strong>{{ topic.name }}</strong>. {topic} becomes the topic's
     name. A saved change is used from the next fetch on; summaries already saved are not changed.
   </p>
   <p v-if="error" class="error">{{ error }}</p>
