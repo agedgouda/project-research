@@ -15,6 +15,8 @@ pub struct Model {
     pub sources: Json,
     pub subreddits: Json,
     pub keywords: Json,
+    pub feeds: Json,
+    pub inspections: Json,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

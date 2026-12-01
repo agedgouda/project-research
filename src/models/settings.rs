@@ -15,6 +15,10 @@ pub struct Settings {
     pub bluesky: BlueskySettings,
     #[serde(default)]
     pub github: GitHubSettings,
+    #[serde(default)]
+    pub feeds: PlainSettings,
+    #[serde(default)]
+    pub inspections: PlainSettings,
     /// `openai`, `gemini` or `anthropic`. Empty means `openai`.
     #[serde(default)]
     pub ai_provider: String,
@@ -189,6 +193,24 @@ impl GitHubSettings {
     #[must_use]
     pub fn is_configured(&self) -> bool {
         !self.token.is_empty()
+    }
+}
+
+/// A source that needs no credentials: feeds and county food inspections.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlainSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_user_agent")]
+    pub user_agent: String,
+}
+
+impl Default for PlainSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            user_agent: default_user_agent(),
+        }
     }
 }
 

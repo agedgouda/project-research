@@ -17,6 +17,14 @@
       <li>It is not used to advertise, sell, contact people or train AI models.</li>
     </ul>
 
+    <h2>Food inspection data</h2>
+    <p>
+      Some summaries use food inspection data published by Montgomery County, Maryland, modified
+      from its original source. The County makes no promises about the data or this site, and is
+      not involved in it. The data may change or be removed, and is used at your own risk. See the
+      <a href="https://data.montgomerycountymd.gov/terms-of-use">County's terms of use</a>.
+    </p>
+
     <h2>What it keeps</h2>
     <ul>
       <li>A short summary written in its own words, the subreddit name, and the hour the post was made.</li>

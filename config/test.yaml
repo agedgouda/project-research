@@ -53,6 +53,10 @@ settings:
     enabled: false
   bluesky:
     enabled: false
+  feeds:
+    enabled: false
+  inspections:
+    enabled: false
   anthropic:
     api_key: ''
     model: ''

@@ -10,6 +10,8 @@ export const SOURCE_NAMES = {
   hackernews: 'Hacker News',
   bluesky: 'Bluesky',
   github: 'GitHub',
+  feeds: 'Feeds (RSS)',
+  inspections: 'Food inspections',
 }
 
 export const SOURCE_LABELS = {
@@ -17,6 +19,8 @@ export const SOURCE_LABELS = {
   hackernews: 'Hacker News',
   bluesky: 'Bluesky',
   github: 'GitHub',
+  feeds: 'Feeds (RSS)',
+  inspections: 'Food inspections',
 }
 
 const GITHUB_COMMUNITIES = {

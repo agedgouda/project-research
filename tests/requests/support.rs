@@ -68,6 +68,8 @@ pub async fn test_topic(ctx: &AppContext) -> topics::Model {
             enabled: true,
             sources: vec!["reddit".to_string()],
             subreddits: vec!["agency".to_string()],
+            feeds: vec![],
+            inspections: vec![],
             keywords: vec!["too complicated".to_string()],
         },
     )

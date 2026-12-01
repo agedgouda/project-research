@@ -6,11 +6,13 @@
 //! [`feeds_for`], give it a settings block, and list it in
 //! `topics::SOURCES`. Nothing after the fetch needs to change.
 //!
-//! Every source is read-only and uses an official API.
+//! Every source is read-only and uses an official API or a published feed.
 
 pub mod bluesky;
+pub mod feeds;
 pub mod github;
 pub mod hackernews;
+pub mod inspections;
 pub mod reddit;
 
 use std::sync::OnceLock;
@@ -21,8 +23,10 @@ use regex::Regex;
 
 use self::{
     bluesky::BlueskyClient,
+    feeds::FeedsClient,
     github::{GitHubClient, GitHubKind},
     hackernews::HackerNewsClient,
+    inspections::{InspectionsClient, Place},
     reddit::RedditClient,
 };
 use super::{keywords::search_terms, settings::Settings, topics};
@@ -95,6 +99,8 @@ pub fn source_label(source: &str) -> &'static str {
         hackernews::SOURCE => "Hacker News",
         bluesky::SOURCE => "Bluesky",
         github::SOURCE => "GitHub",
+        feeds::SOURCE => "Feeds",
+        inspections::SOURCE => "Food inspections",
         _ => "Unknown source",
     }
 }
@@ -135,6 +141,14 @@ pub enum Feed {
         term: String,
         kind: GitHubKind,
     },
+    /// One RSS or Atom feed.
+    Rss {
+        url: String,
+    },
+    /// One business's food inspections.
+    Inspections {
+        place: Place,
+    },
 }
 
 impl Feed {
@@ -146,6 +160,9 @@ impl Feed {
             Self::HackerNews => "hackernews".to_string(),
             Self::Bluesky { term } => format!("bluesky \"{term}\""),
             Self::GitHub { term, kind } => format!("github {kind:?} \"{term}\""),
+            // The host only: a private feed's address can work as a key.
+            Self::Rss { url } => format!("feed {}", feeds::host(url)),
+            Self::Inspections { place } => format!("inspections {}", place.name),
         }
     }
 }
@@ -155,6 +172,8 @@ pub enum SourceClient {
     HackerNews(HackerNewsClient),
     Bluesky(BlueskyClient),
     GitHub(Box<GitHubClient>),
+    Feeds(FeedsClient),
+    Inspections(InspectionsClient),
 }
 
 /// The sources that are switched on and configured, and a reason for each
@@ -194,6 +213,18 @@ pub fn enabled(settings: &Settings) -> Result<(Vec<SourceClient>, Vec<String>)> 
     } else {
         skipped.push("GitHub: set GITHUB_TOKEN to read it".to_string());
     }
+    if settings.feeds.enabled {
+        clients.push(SourceClient::Feeds(FeedsClient::new(&settings.feeds)?));
+    } else {
+        skipped.push("Feeds: settings.feeds.enabled is false".to_string());
+    }
+    if settings.inspections.enabled {
+        clients.push(SourceClient::Inspections(InspectionsClient::new(
+            &settings.inspections,
+        )?));
+    } else {
+        skipped.push("Food inspections: settings.inspections.enabled is false".to_string());
+    }
     Ok((clients, skipped))
 }
 
@@ -205,6 +236,8 @@ pub fn is_enabled(settings: &Settings, source: &str) -> bool {
         hackernews::SOURCE => settings.hackernews.enabled,
         bluesky::SOURCE => settings.bluesky.enabled,
         github::SOURCE => settings.github.is_configured(),
+        feeds::SOURCE => settings.feeds.enabled,
+        inspections::SOURCE => settings.inspections.enabled,
         _ => false,
     }
 }
@@ -253,6 +286,18 @@ pub fn feeds_for(source: &str, topics: &[topics::Model]) -> Vec<(Feed, Vec<usize
             }
         }
         hackernews::SOURCE => feeds.push((Feed::HackerNews, readers)),
+        feeds::SOURCE => {
+            for (url, wanted) in lines_wanted(topics, &readers, topics::Model::feeds) {
+                feeds.push((Feed::Rss { url }, wanted));
+            }
+        }
+        inspections::SOURCE => {
+            for (line, wanted) in lines_wanted(topics, &readers, topics::Model::inspections) {
+                if let Some(place) = Place::parse(&line) {
+                    feeds.push((Feed::Inspections { place }, wanted));
+                }
+            }
+        }
         bluesky::SOURCE | github::SOURCE => {
             // An item found by one topic's keyword may fit another topic too,
             // so every reading topic looks at every search's results.
@@ -285,6 +330,25 @@ pub fn feeds_for(source: &str, topics: &[topics::Model]) -> Vec<(Feed, Vec<usize
     feeds
 }
 
+/// Each distinct line the topics in `readers` list, with the topics that
+/// list it.
+fn lines_wanted(
+    topics: &[topics::Model],
+    readers: &[usize],
+    lines: fn(&topics::Model) -> Vec<String>,
+) -> Vec<(String, Vec<usize>)> {
+    let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+    for &i in readers {
+        for line in lines(&topics[i]) {
+            match out.iter_mut().find(|(l, _)| *l == line) {
+                Some((_, wanted)) => wanted.push(i),
+                None => out.push((line, vec![i])),
+            }
+        }
+    }
+    out
+}
+
 /// Every (source, community) a topic reads from enabled sources, for filter
 /// lists.
 #[must_use]
@@ -305,6 +369,19 @@ pub fn communities_for(settings: &Settings, topic: &topics::Model) -> Vec<(Strin
                 .iter()
                 .map(|c| (*c).to_string())
                 .collect(),
+            feeds::SOURCE => {
+                let mut hosts: Vec<String> = Vec::new();
+                for url in topic.feeds() {
+                    let host = feeds::host(&url);
+                    if !hosts.contains(&host) {
+                        hosts.push(host);
+                    }
+                }
+                hosts
+            }
+            inspections::SOURCE if !topic.inspections().is_empty() => {
+                vec![inspections::COMMUNITY.to_string()]
+            }
             _ => vec![],
         };
         out.extend(names.into_iter().map(|n| (source.clone(), n)));
@@ -320,6 +397,8 @@ impl SourceClient {
             Self::HackerNews(_) => hackernews::SOURCE,
             Self::Bluesky(_) => bluesky::SOURCE,
             Self::GitHub(_) => github::SOURCE,
+            Self::Feeds(_) => feeds::SOURCE,
+            Self::Inspections(_) => inspections::SOURCE,
         }
     }
 
@@ -331,6 +410,8 @@ impl SourceClient {
             Self::HackerNews(c) => c.max_pages(),
             Self::Bluesky(c) => c.max_pages(),
             Self::GitHub(c) => c.max_pages(),
+            // Everything comes in one page.
+            Self::Feeds(_) | Self::Inspections(_) => 1,
         }
     }
 
@@ -350,6 +431,8 @@ impl SourceClient {
                 GitHubKind::Issues => c.issues(term, cursor).await,
                 GitHubKind::Discussions => c.discussions(term, cursor).await,
             },
+            (Self::Feeds(c), Feed::Rss { url }) => c.page(url).await,
+            (Self::Inspections(c), Feed::Inspections { place }) => c.page(place).await,
             (_, feed) => Err(Error::Message(format!(
                 "feed {} does not belong to this source",
                 feed.label()

@@ -15,7 +15,7 @@ const props = defineProps({
 const emit = defineEmits(['saved'])
 
 const NEW_DAYS = 7
-const form = reactive({ name: '', enabled: true, sources: [], subreddits: '', keywords: '' })
+const form = reactive({ name: '', enabled: true, sources: [], subreddits: '', feeds: '', inspections: '', keywords: '' })
 const saving = ref(false)
 const message = ref('')
 const error = ref('')
@@ -36,6 +36,8 @@ function fill(topic) {
   form.enabled = topic?.enabled ?? true
   form.sources = topic ? [...topic.sources] : ['hackernews']
   form.subreddits = topic ? topic.subreddits.join('\n') : ''
+  form.feeds = topic ? topic.feeds.join('\n') : ''
+  form.inspections = topic ? topic.inspections.join('\n') : ''
   form.keywords = topic ? topic.keywords.join('\n') : ''
   message.value = ''
   error.value = ''
@@ -53,6 +55,8 @@ async function save() {
     enabled: form.enabled,
     sources: form.sources,
     subreddits: lines(form.subreddits),
+    feeds: lines(form.feeds),
+    inspections: lines(form.inspections),
     keywords: lines(form.keywords),
   }
   try {
@@ -197,6 +201,20 @@ async function add() {
         <label v-if="form.sources.includes('reddit')" class="field">
           Subreddits <span class="muted small">one per line, without r/</span>
           <textarea v-model="form.subreddits" rows="5"></textarea>
+        </label>
+
+        <label v-if="form.sources.includes('feeds')" class="field">
+          Feed addresses <span class="muted small">one per line, starting with https://</span>
+          <textarea v-model="form.feeds" rows="4"></textarea>
+        </label>
+
+        <label v-if="form.sources.includes('inspections')" class="field">
+          Inspected businesses
+          <span class="muted small">
+            Montgomery County, Maryland only. One per line: business name | street address. Only
+            inspections that found a problem are summarised, and the name must also match a keyword.
+          </span>
+          <textarea v-model="form.inspections" rows="3" placeholder="Silver Diner | 12276 Rockville Pike"></textarea>
         </label>
 
         <label class="field">

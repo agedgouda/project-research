@@ -60,10 +60,14 @@ async fn creates_and_edits_topics_and_categories() {
             .add_cookie(cookie.clone())
             .json(&json!({
                 "name": "CRM pain", "enabled": false, "sources": ["reddit"],
-                "subreddits": ["r/sales"], "keywords": ["crm is too complicated"]
+                "subreddits": ["r/sales"], "keywords": ["crm is too complicated"],
+                "feeds": ["https://example.com/feed/"],
+                "inspections": ["Silver Diner | 12276 Rockville Pike"]
             }))
             .await;
         let topic: Value = res.json();
+        assert_eq!(topic["feeds"], json!(["https://example.com/feed/"]));
+        assert_eq!(topic["inspections"], json!(["Silver Diner | 12276 Rockville Pike"]));
         assert_eq!(topic["enabled"], false);
         assert_eq!(topic["subreddits"], json!(["sales"]));
 
@@ -117,7 +121,7 @@ async fn creates_and_edits_topics_and_categories() {
             .unwrap()
             .iter()
             .any(|t| t["id"] == id));
-        assert_eq!(list["sources"], json!(["reddit", "hackernews", "bluesky", "github"]));
+        assert_eq!(list["sources"], json!(["reddit", "hackernews", "bluesky", "github", "feeds", "inspections"]));
 
         let res = request
             .get(&format!("/internal/topics/{id}"))

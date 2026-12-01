@@ -100,6 +100,13 @@ settings:
     token: '<%= get_env(name="GITHUB_TOKEN", default="") %>'
     lookback_days: 2
     max_pages: 2
+  # RSS and Atom feeds: each topic lists the addresses it reads.
+  feeds:
+    enabled: true
+  # Montgomery County, MD food inspections (open data): each topic lists the
+  # businesses it reads.
+  inspections:
+    enabled: true
   # Most keyword matches one source sends to the AI per run; the rest wait.
   max_classified_per_source: 100
   # Summaries the AI scores below this relevance (1-10) are not saved.

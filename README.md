@@ -16,8 +16,9 @@ topic's page. A topic's settings are:
 
 - **Keywords:** plain phrases (whole words, any case) or regular expressions
   starting with `re:`. Only items that match one are sent to the AI.
-- **Sources:** which of Reddit, Hacker News, Bluesky and GitHub it reads, and
-  for Reddit, which subreddits.
+- **Sources:** which of Reddit, Hacker News, Bluesky, GitHub, feeds and food
+  inspections it reads, and for Reddit, which subreddits; for feeds, which
+  addresses; for inspections, which businesses.
 - **Prompts:** the text sent to the AI, on the topic's **Prompts** tab.
   `{topic}` becomes the topic's name.
 - **Categories:** see below.
@@ -56,7 +57,7 @@ least 5 summaries. If any step fails, nothing changes.
 Each summary has a categories menu. A summary you move yourself stays in those
 categories in later rebuilds, as long as they are still in use.
 
-The app only reads, through each source's official API. It never posts,
+The app only reads, through each source's official API or published feed. It never posts,
 votes or replies, and it stores no data that identifies anyone (see Privacy
 below).
 
@@ -67,6 +68,8 @@ below).
 | Hacker News | nothing (official API, no key) | Ask HN, Show HN, other stories, comments |
 | Bluesky | nothing (public API); optionally `BLUESKY_HANDLE` + `BLUESKY_APP_PASSWORD` to sign in | the keyword that found the post |
 | GitHub | `GITHUB_TOKEN` (a fine-grained token with no extra permissions) | Issues, Discussions |
+| Feeds (RSS, Atom) | nothing; each topic lists https addresses | the feed's host |
+| Food inspections | nothing (Montgomery County, MD open data); each topic lists `business name \| street address` | the county |
 | Reddit | an approved Reddit app (`REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`) | the subreddits each topic lists |
 
 Hacker News and Reddit are read as feeds of new items. Bluesky and GitHub
@@ -76,13 +79,18 @@ issues and discussions across all public repositories, limited to items
 created in the last `settings.github.lookback_days` days. GitHub summaries are
 never filed by repository, because a repository's owner is often a person.
 
+Feeds are read whole on each run. Check a site's terms before listing its feed.
+Food inspections are summarised only when they found a problem; the owner's
+name is never requested. The county's terms ask sites using its data to show
+a disclaimer (Section 5); the About page has a paraphrase of it.
+
 Searching broad keywords can return many results, and every result matches a
 keyword. `settings.max_classified_per_source` (default 100) caps how many items
 one source sends to the AI per run; the rest are left for the next run and
 counted as "left for the next run" in the fetch report.
 
-A source runs only when it is set up: Hacker News and Bluesky when their
-`enabled` setting is true, GitHub when `GITHUB_TOKEN` is set, Reddit when both
+A source runs only when it is set up: Hacker News, Bluesky, feeds and food
+inspections when their `enabled` setting is true, GitHub when `GITHUB_TOKEN` is set, Reddit when both
 Reddit credentials are set.
 The fetch job says in its log which sources it skipped and why, and stops
 with an error if none is enabled.
@@ -651,6 +659,8 @@ src/models/sources/reddit.rs Reddit API client (OAuth, rate limiting)
 src/models/sources/hackernews.rs Hacker News API client
 src/models/sources/bluesky.rs Bluesky search client
 src/models/sources/github.rs GitHub issue and discussion search client
+src/models/sources/feeds.rs  RSS and Atom feeds
+src/models/sources/inspections.rs county food inspections
 src/models/ai.rs             the AI services: OpenAI, Gemini, Claude
 src/models/classifier.rs     classification with structured JSON output
 src/models/prompts.rs        default prompt text and saved edits, per topic

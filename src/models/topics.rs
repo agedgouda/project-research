@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub use super::_entities::topics::{ActiveModel, Column, Entity, Model};
 use super::{
     keywords::KeywordFilter,
-    sources::{bluesky, github, hackernews, reddit},
+    sources::{bluesky, feeds, github, hackernews, inspections, reddit},
 };
 pub type Topics = Entity;
 
@@ -17,10 +17,14 @@ pub const SOURCES: &[&str] = &[
     hackernews::SOURCE,
     bluesky::SOURCE,
     github::SOURCE,
+    feeds::SOURCE,
+    inspections::SOURCE,
 ];
 
 const MAX_NAME: usize = 100;
 const MAX_KEYWORDS: usize = 100;
+/// Most feed addresses, and most inspected businesses, per topic.
+const MAX_LINES: usize = 20;
 
 /// What the topic form sends.
 #[derive(Debug, Clone, Deserialize)]
@@ -32,6 +36,12 @@ pub struct TopicParams {
     pub sources: Vec<String>,
     #[serde(default)]
     pub subreddits: Vec<String>,
+    /// Feed addresses.
+    #[serde(default)]
+    pub feeds: Vec<String>,
+    /// Inspected businesses, each `name | street address`.
+    #[serde(default)]
+    pub inspections: Vec<String>,
     #[serde(default)]
     pub keywords: Vec<String>,
 }
@@ -80,6 +90,20 @@ impl TopicParams {
         }) {
             return Err(format!("`{bad}` is not a subreddit name"));
         }
+        let feeds = tidy(&self.feeds);
+        if let Some(bad) = feeds.iter().find(|f| !feeds::is_allowed(f)) {
+            return Err(format!("`{bad}` is not a public https:// feed address"));
+        }
+        let inspections = tidy(&self.inspections);
+        if let Some(bad) = inspections
+            .iter()
+            .find(|p| inspections::Place::parse(p).is_none())
+        {
+            return Err(format!("write `{bad}` as: business name | street address"));
+        }
+        if feeds.len() > MAX_LINES || inspections.len() > MAX_LINES {
+            return Err(format!("use at most {MAX_LINES} feeds and inspections"));
+        }
         let keywords = tidy(&self.keywords);
         if keywords.is_empty() {
             return Err("add at least one keyword".to_string());
@@ -93,6 +117,8 @@ impl TopicParams {
             enabled: self.enabled,
             sources,
             subreddits,
+            feeds,
+            inspections,
             keywords,
         })
     }
@@ -106,6 +132,8 @@ pub struct TopicView {
     pub enabled: bool,
     pub sources: Vec<String>,
     pub subreddits: Vec<String>,
+    pub feeds: Vec<String>,
+    pub inspections: Vec<String>,
     pub keywords: Vec<String>,
 }
 
@@ -117,6 +145,8 @@ impl From<&Model> for TopicView {
             enabled: m.enabled,
             sources: m.sources(),
             subreddits: m.subreddits(),
+            feeds: m.feeds(),
+            inspections: m.inspections(),
             keywords: m.keywords(),
         }
     }
@@ -151,6 +181,16 @@ impl Model {
     #[must_use]
     pub fn subreddits(&self) -> Vec<String> {
         strings(&self.subreddits)
+    }
+
+    #[must_use]
+    pub fn feeds(&self) -> Vec<String> {
+        strings(&self.feeds)
+    }
+
+    #[must_use]
+    pub fn inspections(&self) -> Vec<String> {
+        strings(&self.inspections)
     }
 
     #[must_use]
@@ -201,6 +241,8 @@ impl Model {
             enabled: ActiveValue::Set(p.enabled),
             sources: ActiveValue::Set(serde_json::json!(p.sources)),
             subreddits: ActiveValue::Set(serde_json::json!(p.subreddits)),
+            feeds: ActiveValue::Set(serde_json::json!(p.feeds)),
+            inspections: ActiveValue::Set(serde_json::json!(p.inspections)),
             keywords: ActiveValue::Set(serde_json::json!(p.keywords)),
             ..Default::default()
         }
@@ -221,6 +263,8 @@ impl Model {
         row.enabled = ActiveValue::Set(p.enabled);
         row.sources = ActiveValue::Set(serde_json::json!(p.sources));
         row.subreddits = ActiveValue::Set(serde_json::json!(p.subreddits));
+        row.feeds = ActiveValue::Set(serde_json::json!(p.feeds));
+        row.inspections = ActiveValue::Set(serde_json::json!(p.inspections));
         row.keywords = ActiveValue::Set(serde_json::json!(p.keywords));
         Ok(row.update(db).await?)
     }
@@ -236,6 +280,8 @@ mod tests {
             enabled: true,
             sources: vec!["hackernews".to_string(), "hackernews".to_string()],
             subreddits: vec!["r/sales".to_string(), " ".to_string()],
+            feeds: vec![],
+            inspections: vec![],
             keywords: keywords.iter().map(|k| (*k).to_string()).collect(),
         }
     }
@@ -255,5 +301,11 @@ mod tests {
         let mut bad = params(&["x"]);
         bad.sources = vec!["myspace".to_string()];
         assert!(bad.cleaned().is_err(), "unknown source");
+        let mut bad = params(&["x"]);
+        bad.feeds = vec!["http://example.com/feed".to_string()];
+        assert!(bad.cleaned().is_err(), "not https");
+        let mut bad = params(&["x"]);
+        bad.inspections = vec!["Silver Diner".to_string()];
+        assert!(bad.cleaned().is_err(), "no address");
     }
 }
