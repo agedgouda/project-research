@@ -42,7 +42,9 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 48px; }
   padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--border);
   position: sticky; top: 0; z-index: 5;
 }
-.brand { font-weight: 700; font-size: 16px; color: var(--text); }
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 16px; color: var(--text); }
+.brand img { display: block; height: 56px; }
+@media (prefers-color-scheme: dark) { .brand img { filter: invert(1); } }
 .brand span { color: var(--accent); }
 .topbar-nav { display: flex; align-items: center; gap: 16px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
