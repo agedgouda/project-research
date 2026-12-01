@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { api } from '../api.js'
 import { categoryLabel } from '../format.js'
 
-// Shows a summary's categories and lets a person change them. A rebuild
+// The button that lets a person change a summary's categories. A rebuild
 // leaves it where it is put. The first one is the main category.
 const props = defineProps({
   id: { type: [String, Number], required: true },
@@ -47,10 +47,7 @@ async function save() {
 
 <template>
   <div class="category-select" @click.stop>
-    <button class="btn btn-ghost current" title="Change categories" @click="open">
-      <span v-for="key in categories" :key="key" class="pill">{{ categoryLabel(topic, key) }}</span>
-      <span aria-hidden="true">▾</span>
-    </button>
+    <button class="btn btn-ghost" @click="open">Categories</button>
     <dialog ref="dialog" class="menu" aria-label="Categories">
       <label v-for="c in options" :key="c.key" class="option">
         <input v-model="draft" type="checkbox" :value="c.key" />
@@ -68,7 +65,6 @@ async function save() {
 
 <style scoped>
 .category-select { display: inline-block; }
-.current { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; text-align: left; white-space: normal; max-width: 220px; }
 .menu {
   width: 320px; max-width: 90vw; padding: 14px 16px; white-space: normal;
   background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px;

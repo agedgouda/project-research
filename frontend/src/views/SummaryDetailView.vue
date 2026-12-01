@@ -2,10 +2,10 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api.js'
+import CategoryBadges from './CategoryBadges.vue'
 import CategorySelect from './CategorySelect.vue'
 import DeleteSummaryButton from './DeleteSummaryButton.vue'
 import {
-  categoryLabel,
   SEGMENT_LABELS,
   TEAM_SIZE_LABELS,
   communityLabel,
@@ -74,15 +74,7 @@ onMounted(async () => {
         <dd>{{ topic ? topic.name : '—' }}</dd>
         <dt>Categories</dt>
         <dd>
-          <CategorySelect
-            v-if="topic"
-            :id="item.id"
-            :categories="item.categories"
-            :topic="topic"
-            @moved="item.categories = $event"
-            @failed="error = $event"
-          />
-          <template v-else>{{ item.categories.map((key) => categoryLabel(topic, key)).join(', ') }}</template>
+          <CategoryBadges :categories="item.categories" :topic="topic" />
         </dd>
         <dt>Theme</dt>
         <dd>{{ item.theme || '—' }}</dd>
@@ -95,6 +87,15 @@ onMounted(async () => {
         <dt>Saved</dt>
         <dd>{{ formatDateTime(item.created_at) }}</dd>
       </dl>
+      <p v-if="topic">
+        <CategorySelect
+          :id="item.id"
+          :categories="item.categories"
+          :topic="topic"
+          @moved="item.categories = $event"
+          @failed="error = $event"
+        />
+      </p>
       <p>
         <DeleteSummaryButton
           :id="item.id"

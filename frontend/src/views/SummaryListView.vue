@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
+import CategoryBadges from './CategoryBadges.vue'
 import CategorySelect from './CategorySelect.vue'
 import DeleteSummaryButton from './DeleteSummaryButton.vue'
 import {
@@ -294,16 +295,21 @@ onMounted(async () => {
           </td>
           <td class="col-tool">{{ item.current_tool || '—' }}</td>
           <td class="col-cat">
-            <CategorySelect
-              :id="item.id"
-              :categories="item.categories"
-              :topic="topic"
-              @moved="load"
-              @failed="error = $event"
-            />
+            <CategoryBadges :categories="item.categories" :topic="topic" />
           </td>
           <td class="col-score"><span class="score" :class="scoreClass(item.relevance)">{{ item.relevance }}</span></td>
-          <td><DeleteSummaryButton :id="item.id" @deleted="load" @failed="error = $event" /></td>
+          <td @click.stop>
+            <div class="row-actions">
+              <CategorySelect
+                :id="item.id"
+                :categories="item.categories"
+                :topic="topic"
+                @moved="load"
+                @failed="error = $event"
+              />
+              <DeleteSummaryButton :id="item.id" @deleted="load" @failed="error = $event" />
+            </div>
+          </td>
         </tr>
         <tr v-if="!loading && result.items.length === 0">
           <td colspan="8" class="empty muted">No summaries match these filters.</td>
@@ -319,5 +325,6 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.row-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .bulk { display: inline-flex; align-items: center; gap: 8px; }
 </style>
