@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
-import CategoryBadges from './CategoryBadges.vue'
+import CategoryBullets from './CategoryBullets.vue'
 import CategorySelect from './CategorySelect.vue'
 import DeleteSummaryButton from './DeleteSummaryButton.vue'
 import {
@@ -288,14 +288,19 @@ onMounted(async () => {
             <div class="muted small">{{ communityLabel(item.source, item.community) }}</div>
           </td>
           <td>
-            <RouterLink :to="{ name: 'summary', params: { id: item.id } }" class="summary-title" @click.stop>
+            <RouterLink
+              :to="{ name: 'summary', params: { id: item.id } }"
+              class="summary-title"
+              :title="item.summary"
+              @click.stop
+            >
               <span v-if="item.kind === 'comment'" class="pill pill-muted">comment</span>
               {{ snippet(item.summary, 160) }}
             </RouterLink>
           </td>
           <td class="col-tool">{{ item.current_tool || '—' }}</td>
           <td class="col-cat">
-            <CategoryBadges :categories="item.categories" :topic="topic" />
+            <CategoryBullets :categories="item.categories" :topic="topic" />
           </td>
           <td class="col-score"><span class="score" :class="scoreClass(item.relevance)">{{ item.relevance }}</span></td>
           <td @click.stop>
@@ -325,6 +330,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.summary-title { font-weight: normal; }
 .row-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .bulk { display: inline-flex; align-items: center; gap: 8px; }
 </style>

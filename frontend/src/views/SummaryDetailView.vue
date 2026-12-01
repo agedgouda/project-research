@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api.js'
-import CategoryBadges from './CategoryBadges.vue'
+import CategoryBullets from './CategoryBullets.vue'
 import CategorySelect from './CategorySelect.vue'
 import DeleteSummaryButton from './DeleteSummaryButton.vue'
 import {
@@ -74,7 +74,7 @@ onMounted(async () => {
         <dd>{{ topic ? topic.name : '—' }}</dd>
         <dt>Categories</dt>
         <dd>
-          <CategoryBadges :categories="item.categories" :topic="topic" />
+          <CategoryBullets :categories="item.categories" :topic="topic" />
         </dd>
         <dt>Theme</dt>
         <dd>{{ item.theme || '—' }}</dd>
