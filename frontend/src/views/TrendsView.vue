@@ -193,10 +193,10 @@ const momentum = computed(() => {
     </section>
 
     <div class="trend-lists">
-      <section class="card">
+      <section v-if="tools.length" class="card">
         <h2>Tools mentioned</h2>
         <p class="muted small">The tool named in each summary, most mentioned first. Click one to see its summaries.</p>
-        <ul v-if="tools.length" class="bar-list">
+        <ul class="bar-list">
           <li v-for="t in tools" :key="t.name">
             <a
               class="bar-row"
@@ -209,7 +209,6 @@ const momentum = computed(() => {
             </a>
           </li>
         </ul>
-        <p v-else class="muted">No tools named in this period.</p>
       </section>
 
       <section class="card">
@@ -267,8 +266,8 @@ const momentum = computed(() => {
 .stat-label { color: var(--muted); font-size: 12px; }
 .stat-value { font-size: 28px; font-weight: 700; line-height: 1.2; margin: 2px 0; }
 
-.trend-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-@media (max-width: 760px) { .trend-lists { grid-template-columns: 1fr; } }
+.trend-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+@media (max-width: 760px) { .trend-lists { grid-template-columns: minmax(0, 1fr); } }
 .trend-lists p { margin: 0 0 10px; }
 .bar-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .bar-list li { display: grid; grid-template-columns: minmax(90px, 30%) 1fr 32px; align-items: center; gap: 10px; }

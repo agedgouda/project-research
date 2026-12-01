@@ -57,11 +57,12 @@ onMounted(async () => {
       </div>
       <h2>Summary</h2>
       <p class="summary-text">{{ item.summary }}</p>
-      <h2>Pain points</h2>
-      <ul class="pain-points">
-        <li v-for="(p, i) in item.pain_points" :key="i">{{ p }}</li>
-        <li v-if="!item.pain_points.length" class="muted">None listed</li>
-      </ul>
+      <template v-if="item.pain_points.length">
+        <h2>Pain points</h2>
+        <ul class="pain-points">
+          <li v-for="(p, i) in item.pain_points" :key="i">{{ p }}</li>
+        </ul>
+      </template>
     </section>
 
     <aside class="card">
