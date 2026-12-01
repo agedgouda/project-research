@@ -35,7 +35,7 @@ async function logout() {
 <template>
   <header v-if="!route.meta.public" class="topbar">
     <div class="topbar-nav">
-      <RouterLink to="/" class="brand"><img src="/logo.png" alt="KI Labs" /><span>Research Project</span></RouterLink>
+      <RouterLink to="/" class="brand"><img src="/logo.png" alt="KI Labs" /><span>Research<br />Project</span></RouterLink>
     </div>
     <div class="topbar-actions">
       <span v-if="fetchMessage" class="muted small">{{ fetchMessage }}</span>

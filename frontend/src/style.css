@@ -1,3 +1,9 @@
+@font-face {
+  font-family: 'Data 70';
+  src: local('Data70Plain'), local('Data 70'), url('/fonts/data-70-regular.otf') format('opentype');
+  font-display: swap;
+}
+
 :root {
   --bg: #f6f7f9;
   --card: #ffffff;
@@ -45,7 +51,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 48px; }
 .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 16px; color: var(--text); }
 .brand img { display: block; height: 56px; }
 @media (prefers-color-scheme: dark) { .brand img { filter: invert(1); } }
-.brand span { color: var(--accent); }
+.brand span { color: var(--accent); font-family: 'Data 70', sans-serif; font-weight: normal; font-size: 22px; line-height: 1.15; }
 .topbar-nav { display: flex; align-items: center; gap: 16px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
 .tab {
