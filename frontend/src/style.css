@@ -96,7 +96,9 @@ table.data { width: 100%; border-collapse: collapse; }
 .summary-row { cursor: pointer; }
 .summary-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .summary-title { font-weight: 600; color: var(--text); }
-.col-date, .col-sub, .col-score, .col-cat { white-space: nowrap; }
+.col-sub, .col-score, .col-cat { white-space: nowrap; }
+.col-cat { min-width: 180px; }
+.data .col-score { text-align: center; }
 .col-tool { max-width: 140px; }
 .empty { text-align: center; padding: 32px; }
 .pager { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 12px; }
@@ -123,7 +125,9 @@ table.data { width: 100%; border-collapse: collapse; }
 
 .login { display: flex; justify-content: center; padding-top: 12vh; }
 .login-card { width: 320px; display: flex; flex-direction: column; gap: 8px; }
-.login-card h1 { font-size: 18px; }
+.login-logo { align-self: center; height: 140px; margin-bottom: 8px; }
+@media (prefers-color-scheme: dark) { .login-logo { filter: invert(1); } }
+.login-card h1 { font-family: 'Data 70', sans-serif; font-weight: normal; font-size: 22px; text-align: center; }
 
 .prompt-group { margin-top: 20px; }
 .prompt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
@@ -144,6 +148,8 @@ table.data { width: 100%; border-collapse: collapse; }
 .pill-off { background: var(--border); color: var(--muted); }
 
 .about { max-width: 720px; margin: 24px auto; line-height: 1.55; }
-.about h1 { font-size: 22px; }
+.about-logo { display: block; height: 140px; margin: 0 auto 16px; }
+@media (prefers-color-scheme: dark) { .about-logo { filter: invert(1); } }
+.about h1 { font-family: 'Data 70', sans-serif; font-weight: normal; font-size: 22px; text-align: center; }
 .about h2 { font-size: 16px; margin-top: 24px; }
 .about ul { padding-left: 20px; }

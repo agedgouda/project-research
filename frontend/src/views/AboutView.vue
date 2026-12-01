@@ -1,5 +1,6 @@
 <template>
   <article class="about">
+    <img src="/logo.png" alt="KI Labs" class="about-logo" />
     <h1>About Research Project</h1>
     <p>
       Research Project is a small, private research tool. It reads public posts and comments

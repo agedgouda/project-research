@@ -7,11 +7,9 @@ import CategorySelect from './CategorySelect.vue'
 import DeleteSummaryButton from './DeleteSummaryButton.vue'
 import {
   communityLabel,
-  formatDate,
   scoreClass,
   snippet,
   sourceLabel,
-  timeAgo,
 } from '../format.js'
 
 const props = defineProps({ topic: { type: Object, required: true } })
@@ -263,12 +261,11 @@ onMounted(async () => {
               @change="toggleAll"
             />
           </th>
-          <th class="col-date">Date</th>
-          <th class="col-sub">Source</th>
-          <th>Summary</th>
-          <th class="col-tool">Current tool</th>
-          <th class="col-cat">Category</th>
           <th class="col-score">Relevance</th>
+          <th>Summary</th>
+          <th class="col-cat">Category</th>
+          <th class="col-tool">Current tool</th>
+          <th class="col-sub">Source</th>
           <th></th>
         </tr>
       </thead>
@@ -282,11 +279,7 @@ onMounted(async () => {
           <td @click.stop>
             <input v-model="selected" type="checkbox" :value="item.id" aria-label="Select this summary" />
           </td>
-          <td class="col-date" :title="formatDate(item.posted_at)">{{ timeAgo(item.posted_at) }}</td>
-          <td class="col-sub">
-            {{ sourceLabel(item.source) }}
-            <div class="muted small">{{ communityLabel(item.source, item.community) }}</div>
-          </td>
+          <td class="col-score"><span class="score" :class="scoreClass(item.relevance)">{{ item.relevance }}</span></td>
           <td>
             <RouterLink
               :to="{ name: 'summary', params: { id: item.id } }"
@@ -298,11 +291,14 @@ onMounted(async () => {
               {{ snippet(item.summary, 160) }}
             </RouterLink>
           </td>
-          <td class="col-tool">{{ item.current_tool || '—' }}</td>
           <td class="col-cat">
             <CategoryBullets :categories="item.categories" :topic="topic" />
           </td>
-          <td class="col-score"><span class="score" :class="scoreClass(item.relevance)">{{ item.relevance }}</span></td>
+          <td class="col-tool">{{ item.current_tool || '—' }}</td>
+          <td class="col-sub">
+            {{ sourceLabel(item.source) }}
+            <div class="muted small">{{ communityLabel(item.source, item.community) }}</div>
+          </td>
           <td @click.stop>
             <div class="row-actions">
               <CategorySelect
@@ -317,7 +313,7 @@ onMounted(async () => {
           </td>
         </tr>
         <tr v-if="!loading && result.items.length === 0">
-          <td colspan="8" class="empty muted">No summaries match these filters.</td>
+          <td colspan="7" class="empty muted">No summaries match these filters.</td>
         </tr>
       </tbody>
     </table>

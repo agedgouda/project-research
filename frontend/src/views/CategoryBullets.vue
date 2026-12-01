@@ -15,5 +15,5 @@ defineProps({
 </template>
 
 <style scoped>
-.category-bullets { margin: 0; padding-left: 18px; max-width: 240px; white-space: normal; }
+.category-bullets { margin: 0; padding-left: 18px; }
 </style>
