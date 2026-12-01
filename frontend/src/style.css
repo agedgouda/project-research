@@ -50,8 +50,9 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 48px; }
 }
 .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 16px; color: var(--text); }
 .brand img { display: block; height: 56px; }
-@media (prefers-color-scheme: dark) { .brand img { filter: invert(1); } }
-.brand span { color: var(--accent); font-family: 'Data 70', sans-serif; font-weight: normal; font-size: 22px; line-height: 1.15; }
+.brand:hover, .summary-title:hover { text-decoration: none; }
+.brand span { color: #000; font-family: 'Data 70', sans-serif; font-weight: normal; font-size: 22px; line-height: 1.15; }
+@media (prefers-color-scheme: dark) { .brand img { filter: invert(1); } .brand span { color: #fff; } }
 .topbar-nav { display: flex; align-items: center; gap: 16px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
 .tab {
