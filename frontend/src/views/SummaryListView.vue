@@ -327,6 +327,8 @@ onMounted(async () => {
 
 <style scoped>
 .summary-title { font-weight: normal; }
-.row-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.row-actions { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.row-actions :deep(.category-select) { display: block; }
+.row-actions :deep(.category-select > .btn) { width: 100%; }
 .bulk { display: inline-flex; align-items: center; gap: 8px; }
 </style>
