@@ -26,11 +26,12 @@ pub const INSTRUCTIONS: &str = "instructions";
 pub const ITEM_MESSAGE: &str = "item_message";
 pub const CATEGORY_RULE: &str = "category_rule";
 
-/// The output fields, in the order they appear in the schema.
+/// The output fields, in the order they appear in the schema. The AI answers
+/// in this order, so the theme is written before the category is picked.
 pub const FIELDS: &[&str] = &[
+    "theme",
     "category",
     "more_categories",
-    "theme",
     "current_tool",
     "pain_points",
     "segment",
@@ -87,7 +88,7 @@ mentions other subjects or tools.",
         key: "field.category",
         label: "Category",
         help: "The topic's categories and their descriptions (edited on the Settings tab) are added after this text, with other and not_relevant.",
-        default: "Pick the category below that fits best. Use other when none fits, and not_relevant when the content is not about the topic.",
+        default: "Pick the category below that best matches the theme you wrote. Use other only when no category matches the theme, and not_relevant when the content is not about the topic.",
     },
     PromptDef {
         key: "field.more_categories",
@@ -98,7 +99,7 @@ mentions other subjects or tools.",
     PromptDef {
         key: "field.theme",
         label: "Theme",
-        help: "New categories are proposed from these themes.",
+        help: "Written first; the category is then picked to match it. New categories are proposed from these themes.",
         default: "A short phrase (3 to 8 words) naming the main problem or need, in general terms, e.g. \"too many settings for a small team\". No names or quotes.",
     },
     PromptDef {

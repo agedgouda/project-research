@@ -67,6 +67,9 @@ impl Hooks for App {
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue
+            .register(crate::workers::refile_others::Worker::build(ctx))
+            .await?;
+        queue
             .register(crate::workers::rebuild_categories::Worker::build(ctx))
             .await?;
         queue

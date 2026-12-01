@@ -4,9 +4,10 @@
 //! them; the app never changes or removes a category itself, unless someone asks
 //! for a rebuild (see [`super::rebuild`]).
 //!
-//! Changes apply going forward, except a merge, which also moves the
-//! merged category's existing summaries (a database update, no AI call), and
-//! a rebuild, which re-sorts them all.
+//! Changes apply going forward, with three exceptions: a merge also moves the
+//! merged category's existing summaries (a database update, no AI call), an
+//! added category has the "other" summaries re-checked (see
+//! [`super::refile`]), and a rebuild re-sorts them all.
 
 use std::collections::HashMap;
 

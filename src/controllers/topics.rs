@@ -12,7 +12,10 @@ use crate::{
         topic_categories::{self, CategoryParams, CategoryView, ORIGIN_PERSON},
         topics::{self, TopicParams, TopicView, SOURCES},
     },
-    workers::rebuild_categories::{Worker as RebuildWorker, WorkerArgs as RebuildArgs},
+    workers::{
+        rebuild_categories::{Worker as RebuildWorker, WorkerArgs as RebuildArgs},
+        refile_others::{Worker as RefileWorker, WorkerArgs as RefileArgs},
+    },
 };
 
 /// A topic with every category it has had, active first.
@@ -114,6 +117,14 @@ async fn update(
     render(&ctx, id).await
 }
 
+/// Re-checks the topic's "other" summaries, without waiting for it. The
+/// category is saved already, so failing to start is only logged.
+async fn refile_others(ctx: &AppContext, topic_id: i64) {
+    if let Err(err) = RefileWorker::perform_later(ctx, RefileArgs { topic_id }).await {
+        tracing::error!(topic_id, error = %err, "could not start re-checking other summaries");
+    }
+}
+
 #[debug_handler]
 async fn add_category(
     CurrentUser(_operator): CurrentUser<String>,
@@ -125,6 +136,7 @@ async fn add_category(
     topic_categories::Model::add(&ctx.db, topic.id, &params, ORIGIN_PERSON)
         .await
         .map_err(bad_request)?;
+    refile_others(&ctx, topic.id).await;
     render(&ctx, id).await
 }
 
@@ -136,9 +148,14 @@ async fn edit_category(
     Json(params): Json<CategoryParams>,
 ) -> Result<Response> {
     let topic = topics::Model::find_by_id(&ctx.db, id).await?;
+    let was_active = topic_categories::Model::is_active(&ctx.db, topic.id, &key).await?;
     topic_categories::Model::edit(&ctx.db, topic.id, &key, &params)
         .await
         .map_err(bad_request)?;
+    // "Use again" brings a dropped category back.
+    if !was_active {
+        refile_others(&ctx, topic.id).await;
+    }
     render(&ctx, id).await
 }
 

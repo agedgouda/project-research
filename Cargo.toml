@@ -15,7 +15,8 @@ loco-rs = { version = "1.3", default-features = false }
 [dependencies]
 loco-rs = { workspace = true , features = ["auth", "cli", "with-db", "auth_session", "cache_inmem", "worker", "db-sqlite", "compression", "generators"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1" }
+# preserve_order: the AI answers in the order the schema lists its fields.
+serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1.45", default-features = false, features = [
   "rt-multi-thread",
 ] }
@@ -59,3 +60,7 @@ insta = { version = "1.34", features = ["filters"] }
 # the size of target/.
 [profile.dev.package."*"]
 debug = false
+
+[lints.clippy]
+# The framework's error type is large; this app cannot make it smaller.
+result_large_err = "allow"

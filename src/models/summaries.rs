@@ -235,6 +235,53 @@ impl Model {
         Ok(row.update(db).await?)
     }
 
+    /// A topic's newest summaries in "other" that nobody placed by hand.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub async fn unplaced(
+        db: &DatabaseConnection,
+        topic_id: i64,
+        limit: u64,
+    ) -> ModelResult<Vec<Self>> {
+        Ok(Entity::find()
+            .filter(Column::TopicId.eq(topic_id))
+            .filter(Column::Category.eq(OTHER))
+            .filter(Column::CategoryLocked.eq(false))
+            .order_by_desc(Column::Id)
+            .limit(limit)
+            .all(db)
+            .await?)
+    }
+
+    /// Files a summary under `keys`, the main one first, if it is still in
+    /// "other" and nobody has placed it by hand. Returns whether it moved.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub async fn move_from_other(
+        db: &DatabaseConnection,
+        id: i64,
+        keys: &[String],
+    ) -> ModelResult<bool> {
+        if keys.is_empty() {
+            return Ok(false);
+        }
+        let mut row = ActiveModel {
+            updated_at: ActiveValue::Set(chrono::Utc::now().into()),
+            ..Default::default()
+        };
+        row.set_categories(keys);
+        let moved = Entity::update_many()
+            .set(row)
+            .filter(Column::Id.eq(id))
+            .filter(Column::Category.eq(OTHER))
+            .filter(Column::CategoryLocked.eq(false))
+            .exec(db)
+            .await?;
+        Ok(moved.rows_affected > 0)
+    }
+
     /// Newest first, page by page (the web list).
     ///
     /// # Errors

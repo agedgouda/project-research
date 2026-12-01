@@ -6,6 +6,7 @@ pub mod keywords;
 pub mod privacy;
 pub mod prompts;
 pub mod rebuild;
+pub mod refile;
 pub mod seen_items;
 pub mod settings;
 pub mod sources;

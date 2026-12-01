@@ -124,6 +124,50 @@ async fn rebuild_keeps_a_persons_choices() {
     assert_eq!(filed, expected);
 }
 
+/// Only summaries still in "other", and not placed by hand, can be moved out.
+#[tokio::test]
+#[serial]
+async fn moves_only_unplaced_others() {
+    let boot = boot_test::<App>().await.unwrap();
+    let ctx = &boot.app_context;
+    let db = &ctx.db;
+    let mut ids = Vec::new();
+    for (label, category) in [("one", "other"), ("two", "other"), ("three", "no_tool")] {
+        let spec = SummarySpec {
+            label,
+            community: "agency",
+            category,
+            relevance: 6,
+            day: 12,
+        };
+        ids.push(create_summary(ctx, spec).await.id);
+    }
+    summaries::Model::place(db, ids[1], &[]).await.unwrap();
+    let topic = test_topic(ctx).await;
+    let unplaced = summaries::Model::unplaced(db, topic.id, 10).await.unwrap();
+    assert_eq!(unplaced.iter().map(|s| s.id).collect::<Vec<_>>(), [ids[0]]);
+
+    let keys = ["too_complex".to_string(), "no_tool".to_string()];
+    assert!(!summaries::Model::move_from_other(db, ids[0], &[])
+        .await
+        .unwrap());
+    let mut filed = Vec::new();
+    for id in ids {
+        let moved = summaries::Model::move_from_other(db, id, &keys)
+            .await
+            .unwrap();
+        let s = summaries::Model::find_by_id(db, id).await.unwrap();
+        filed.push((moved, s.categories().join(","), s.category_locked));
+    }
+    let expected = [
+        (true, "too_complex,no_tool", false),
+        (false, "other", true),
+        (false, "no_tool", false),
+    ]
+    .map(|(m, c, l)| (m, c.to_string(), l));
+    assert_eq!(filed, expected);
+}
+
 /// A rebuild keeps a category whose name comes back, drops the rest, and
 /// files every summary, sending unsorted ones to "other".
 #[tokio::test]

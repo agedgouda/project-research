@@ -234,6 +234,10 @@ pub fn schema(p: &PromptSet, categories: &[CategoryChoice]) -> Value {
         "additionalProperties": false,
         "required": prompts::FIELDS,
         "properties": {
+            "theme": {
+                "type": "string",
+                "description": p.field("theme")
+            },
             "category": {
                 "type": "string",
                 "enum": category_keys(categories),
@@ -243,10 +247,6 @@ pub fn schema(p: &PromptSet, categories: &[CategoryChoice]) -> Value {
                 "type": "array",
                 "items": {"type": "string", "enum": more_keys(categories)},
                 "description": p.field("more_categories")
-            },
-            "theme": {
-                "type": "string",
-                "description": p.field("theme")
             },
             "current_tool": {
                 "anyOf": [{"type": "string"}, {"type": "null"}],
@@ -662,6 +662,12 @@ mod tests {
         let required = s["required"].as_array().unwrap().len();
         let props = s["properties"].as_object().unwrap().len();
         assert_eq!(required, props);
+        let order: Vec<&String> = s["properties"].as_object().unwrap().keys().collect();
+        assert_eq!(
+            order,
+            prompts::FIELDS,
+            "the theme comes before the category"
+        );
         assert_eq!(s["additionalProperties"], json!(false));
         assert_eq!(
             s["properties"]["category"]["enum"],

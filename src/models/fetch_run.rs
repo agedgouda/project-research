@@ -2,7 +2,7 @@
 //! enabled source once, check every new item against each topic that reads
 //! that source, summarise the topic's keyword matches, and save an anonymous
 //! summary of each relevant one. Then propose categories for topics whose
-//! "other" summaries have piled up.
+//! "other" summaries have piled up, and move those that fit into the new ones.
 //!
 //! Run by the `fetch_summaries` task (on the scheduler, or by hand) and by the
 //! `FetchSummaries` worker (the "Fetch now" button).
@@ -20,7 +20,7 @@ use super::{
     classifier::{CategoryChoice, Classifier, ClassifyError},
     keywords::KeywordFilter,
     privacy::hash_item_id,
-    prompts,
+    prompts, refile,
     seen_items::{self, Outcome},
     settings::Settings,
     sources::{self, Feed, SourceClient, SourceItem},
@@ -165,6 +165,11 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
     for t in &run.topics {
         let added = topic_categories::Model::discover(&ctx.db, &ai, &t.topic).await?;
         run.report.categories_added += added.len() as u64;
+        if !added.is_empty() {
+            if let Err(err) = refile::refile(&ctx.db, &ai, &t.topic).await {
+                tracing::error!(topic_id = t.topic.id, error = %err, "re-checking other summaries failed");
+            }
+        }
     }
 
     let r = run.report;

@@ -30,7 +30,7 @@ use super::{
 /// Summaries needed for a rebuild.
 pub const MIN_SUMMARIES: usize = 5;
 /// Summaries sorted per AI call.
-const BATCH: usize = 20;
+pub(super) const BATCH: usize = 20;
 
 /// How the latest rebuild of a topic is going.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -100,7 +100,7 @@ pub async fn run(ctx: &AppContext, topic_id: i64) {
 }
 
 /// What the AI sees of a summary.
-fn describe(s: &summaries::Model) -> String {
+pub(super) fn describe(s: &summaries::Model) -> String {
     format!(
         "Theme: {}. Pain points: {}. Summary: {}",
         s.theme,

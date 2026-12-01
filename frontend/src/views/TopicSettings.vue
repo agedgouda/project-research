@@ -226,7 +226,8 @@ async function add() {
         <h2>Categories</h2>
         <p class="muted small">
           New categories are added automatically from the themes of summaries that fit none of
-          these. Edits apply to new summaries; a merge also moves existing ones.
+          these. Adding one also re-checks the summaries in Other and moves those that fit, which
+          can take a minute. Edits apply to new summaries; a merge also moves existing ones.
         </p>
         <div class="prompt-actions rebuild">
           <button
