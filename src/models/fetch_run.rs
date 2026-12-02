@@ -24,7 +24,9 @@ use super::{
     seen_items::{self, Outcome},
     settings::Settings,
     sources::{self, Feed, SourceClient, SourceItem},
-    summaries, topic_categories, topics,
+    summaries,
+    task_statuses::{self, AI, FETCH},
+    topic_categories, topics,
 };
 
 /// Stop classifying after this many failures in a row: the API is down or
@@ -46,6 +48,8 @@ pub struct FetchReport {
     /// Keyword matches left for the next run by the per-source limit.
     pub deferred: u64,
     pub categories_added: u64,
+    /// The run stopped because the AI service kept failing.
+    pub stopped_early: bool,
 }
 
 /// One topic's state for this run.
@@ -63,14 +67,36 @@ struct Run<'a> {
     topics: Vec<TopicRun>,
     report: FetchReport,
     consecutive_failures: u32,
+    /// Whether the last AI call worked; `None` before the first.
+    ai_works: Option<bool>,
 }
 
-/// Runs one fetch pass.
+/// Runs one fetch pass and records how it went for the Status page.
 ///
 /// # Errors
 /// When no source or topic is enabled, the AI service is not configured, or the
 /// database fails.
 pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
+    let started = task_statuses::Model::start(&ctx.db, FETCH).await;
+    let result = pass(ctx, started).await;
+    let outcome = match &result {
+        Ok(r) if r.stopped_early => {
+            Err("Stopped early: the AI service failed several times in a row".to_string())
+        }
+        Ok(r) => Ok((
+            format!(
+                "Read {} items, {} new; {} matched a keyword; saved {} summaries",
+                r.scanned, r.new_items, r.keyword_matches, r.summaries_saved
+            ),
+            i64::try_from(r.scanned).ok(),
+        )),
+        Err(err) => Err(err.to_string()),
+    };
+    task_statuses::Model::finish(&ctx.db, FETCH, started, &outcome).await;
+    result
+}
+
+async fn pass(ctx: &AppContext, started: DateTimeWithTimeZone) -> Result<FetchReport> {
     let settings = Settings::from_context(ctx)?;
     let (mut clients, skipped) = sources::enabled(&settings)?;
     if clients.is_empty() {
@@ -138,6 +164,7 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
         },
         topics: topic_runs,
         consecutive_failures: 0,
+        ai_works: None,
     };
     let names: Vec<&str> = clients.iter().map(SourceClient::name).collect();
     tracing::info!(
@@ -151,18 +178,30 @@ pub async fn run(ctx: &AppContext) -> Result<FetchReport> {
     let topic_models: Vec<topics::Model> = run.topics.iter().map(|t| t.topic.clone()).collect();
     'outer: for client in &mut clients {
         for (feed, readers) in sources::feeds_for(client.name(), &topic_models) {
-            if let Err(err) = run.scan(client, &feed, &readers).await {
-                tracing::error!(feed = %feed.label(), error = %err, "scan failed");
-                run.report.failures += 1;
-            }
+            let doing = format!("Reading {}", feed.label());
+            task_statuses::Model::progress(&ctx.db, FETCH, started, &doing).await;
+            let key = feed.status_key(&run.settings.privacy.id_hash_key);
+            let read_started = task_statuses::Model::start(&ctx.db, &key).await;
+            let outcome = match run.scan(client, &feed, &readers).await {
+                Ok(items) => Ok((String::new(), i64::try_from(items).ok())),
+                Err(err) => {
+                    tracing::error!(feed = %feed.label(), error = %err, "scan failed");
+                    run.report.failures += 1;
+                    Err(err.to_string())
+                }
+            };
+            task_statuses::Model::finish(&ctx.db, &key, read_started, &outcome).await;
             if run.consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
                 tracing::error!("too many classifier failures in a row; stopping this run");
+                run.report.stopped_early = true;
                 break 'outer;
             }
         }
     }
 
     for t in &run.topics {
+        let doing = format!("Checking categories for {}", t.topic.name);
+        task_statuses::Model::progress(&ctx.db, FETCH, started, &doing).await;
         let added = topic_categories::Model::discover(&ctx.db, &ai, &t.topic).await?;
         run.report.categories_added += added.len() as u64;
         if !added.is_empty() {
@@ -196,16 +235,18 @@ impl Run<'_> {
 
     /// Walks a feed newest-first for the topics in `readers`, until every one
     /// of them reaches items it saw on an earlier run, or the source's page
-    /// limit.
+    /// limit. Returns how many items were read.
     async fn scan(
         &mut self,
         client: &mut SourceClient,
         feed: &Feed,
         readers: &[usize],
-    ) -> Result<()> {
+    ) -> Result<u64> {
         let mut cursor: Option<String> = None;
+        let mut read = 0;
         for _ in 0..client.max_pages().max(1) {
             let page = client.page(feed, cursor.as_deref()).await?;
+            read += page.items.len() as u64;
             self.report.scanned += page.items.len() as u64;
             let items: Vec<(String, SourceItem)> = page
                 .items
@@ -243,7 +284,7 @@ impl Run<'_> {
                 }
                 seen_items::Model::mark_all(self.db, topic_id, &skipped, Outcome::Filtered).await?;
                 if self.consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
-                    return Ok(());
+                    return Ok(read);
                 }
             }
 
@@ -252,7 +293,16 @@ impl Run<'_> {
             }
             cursor = page.next;
         }
-        Ok(())
+        Ok(read)
+    }
+
+    /// Records whether the AI service works, when that changes.
+    async fn note_ai(&mut self, outcome: task_statuses::Outcome) {
+        let works = outcome.is_ok();
+        if !works || self.ai_works != Some(works) {
+            task_statuses::Model::note(self.db, AI, &outcome).await;
+        }
+        self.ai_works = Some(works);
     }
 
     /// Classifies one keyword match for topic `t` and stores its summary if
@@ -266,6 +316,7 @@ impl Run<'_> {
         match self.topics[t].classifier.classify(item).await {
             Ok(c) => {
                 self.consecutive_failures = 0;
+                self.note_ai(Ok((String::new(), None))).await;
                 self.report.classified += 1;
                 if !c.is_worth_saving(self.settings.min_relevance) {
                     self.report.not_relevant += 1;
@@ -295,6 +346,7 @@ impl Run<'_> {
             }
             Err(ClassifyError::Refused(category)) => {
                 self.consecutive_failures = 0;
+                self.note_ai(Ok((String::new(), None))).await;
                 tracing::warn!(
                     topic_id,
                     item = log_ref,
@@ -306,6 +358,7 @@ impl Run<'_> {
             Err(ClassifyError::Failed(msg)) => {
                 self.consecutive_failures += 1;
                 self.report.failures += 1;
+                self.note_ai(Err(msg.clone())).await;
                 tracing::warn!(topic_id, item = log_ref, error = %msg, "classification failed; will retry next run");
                 seen_items::Model::release(self.db, topic_id, hash).await?;
             }

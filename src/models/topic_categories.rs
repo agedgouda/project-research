@@ -20,6 +20,7 @@ use super::{
     ai::Ai,
     classifier::{self, CategoryChoice},
     prompts, summaries,
+    task_statuses::{self, topic_key, CATEGORIES},
 };
 pub type TopicCategories = Entity;
 
@@ -494,6 +495,9 @@ impl Model {
                 Ok(p) => p,
                 Err(err) => {
                     tracing::warn!(topic_id = topic.id, error = %err, "category proposal failed");
+                    let outcome = Err(err.to_string());
+                    let key = topic_key(CATEGORIES, topic.id);
+                    task_statuses::Model::note(db, &key, &outcome).await;
                     return Ok(vec![]);
                 }
             };
@@ -517,6 +521,8 @@ impl Model {
                 Err(err) => return Err(err),
             }
         }
+        let outcome = Ok((format!("Added {} categories", added.len()), None));
+        task_statuses::Model::note(db, &topic_key(CATEGORIES, topic.id), &outcome).await;
         if !added.is_empty() {
             let names: Vec<&str> = added.iter().map(|c| c.name.as_str()).collect();
             tracing::info!(topic_id = topic.id, added = ?names, "categories added from themes");

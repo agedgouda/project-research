@@ -13,6 +13,7 @@ mod m20261128_193000_topic_one_prompts;
 mod m20261130_211113_add_category_locked_to_summaries;
 mod m20261130_222110_add_more_categories_to_summaries;
 mod m20261201_191217_add_feeds_and_inspections_to_topics;
+mod m20261201_201336_task_statuses;
 pub struct Migrator;
 
 #[async_trait::async_trait]
@@ -29,6 +30,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261130_211113_add_category_locked_to_summaries::Migration),
             Box::new(m20261130_222110_add_more_categories_to_summaries::Migration),
             Box::new(m20261201_191217_add_feeds_and_inspections_to_topics::Migration),
+            Box::new(m20261201_201336_task_statuses::Migration),
             // inject-above (do not remove this comment)
         ]
     }

@@ -21,6 +21,7 @@ use super::{
     prompts,
     settings::Settings,
     summaries,
+    task_statuses::{self, topic_key, REBUILD},
     topic_categories::{
         self, CategoryParams, FIRST_SET, LATER_SET, MAX_THEMES, ORIGIN_PERSON, OTHER,
     },
@@ -81,6 +82,8 @@ impl Rebuilds {
 
 /// Rebuilds the topic's categories and records how it went.
 pub async fn run(ctx: &AppContext, topic_id: i64) {
+    let key = topic_key(REBUILD, topic_id);
+    let started = task_statuses::Model::start(&ctx.db, &key).await;
     let status = match rebuild(ctx, topic_id).await {
         Ok(done) => {
             tracing::info!(topic_id, result = ?done, "categories rebuilt");
@@ -96,6 +99,19 @@ pub async fn run(ctx: &AppContext, topic_id: i64) {
             }
         }
     };
+    let outcome = match &status {
+        Status::Failed { message } => Err(message.clone()),
+        Status::Done {
+            categories,
+            summaries,
+            ..
+        } => Ok((
+            format!("Made {categories} categories"),
+            i64::try_from(*summaries).ok(),
+        )),
+        Status::Running => Ok((String::new(), None)),
+    };
+    task_statuses::Model::finish(&ctx.db, &key, started, &outcome).await;
     Rebuilds::from_context(ctx).set(topic_id, status);
 }
 

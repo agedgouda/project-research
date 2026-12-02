@@ -17,7 +17,7 @@ use std::path::Path;
 use crate::{
     controllers,
     models::{
-        _entities::{prompts, seen_items, summaries, topic_categories, topics},
+        _entities::{prompts, seen_items, summaries, task_statuses, topic_categories, topics},
         rebuild::Rebuilds,
     },
     tasks, workers,
@@ -59,6 +59,7 @@ impl Hooks for App {
 
     fn routes(_ctx: &AppContext) -> AppRoutes {
         AppRoutes::with_default_routes() // controller routes below
+            .add_route(controllers::status::routes())
             .add_route(controllers::topics::routes())
             .add_route(controllers::prompts::routes())
             .add_route(controllers::complaints::routes())
@@ -84,6 +85,7 @@ impl Hooks for App {
         // tasks-inject (do not remove)
     }
     async fn truncate(ctx: &AppContext) -> Result<()> {
+        truncate_table(&ctx.db, task_statuses::Entity).await?;
         truncate_table(&ctx.db, summaries::Entity).await?;
         truncate_table(&ctx.db, seen_items::Entity).await?;
         truncate_table(&ctx.db, prompts::Entity).await?;

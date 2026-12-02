@@ -1,5 +1,6 @@
 pub mod _entities;
 pub mod ai;
+pub mod app_status;
 pub mod classifier;
 pub mod fetch_run;
 pub mod keywords;
@@ -11,5 +12,6 @@ pub mod seen_items;
 pub mod settings;
 pub mod sources;
 pub mod summaries;
+pub mod task_statuses;
 pub mod topic_categories;
 pub mod topics;

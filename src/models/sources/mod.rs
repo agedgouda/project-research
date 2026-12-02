@@ -29,7 +29,7 @@ use self::{
     inspections::{InspectionsClient, Place},
     reddit::RedditClient,
 };
-use super::{keywords::search_terms, settings::Settings, topics};
+use super::{keywords::search_terms, privacy::hash_item_id, settings::Settings, topics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemKind {
@@ -167,6 +167,15 @@ impl Feed {
     }
 }
 
+impl Feed {
+    /// Its key on the Status page. Hashed, because a private feed's address
+    /// can work as a key.
+    #[must_use]
+    pub fn status_key(&self, hash_key: &str) -> String {
+        format!("read:{}", hash_item_id(hash_key, &format!("{self:?}")))
+    }
+}
+
 pub enum SourceClient {
     Reddit(Box<RedditClient>),
     HackerNews(HackerNewsClient),
@@ -174,6 +183,24 @@ pub enum SourceClient {
     GitHub(Box<GitHubClient>),
     Feeds(FeedsClient),
     Inspections(InspectionsClient),
+}
+
+/// Why `source` is off, when [`is_enabled`] says it is.
+#[must_use]
+pub fn off_reason(source: &str) -> &'static str {
+    match source {
+        reddit::SOURCE => "set REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET to read it",
+        hackernews::SOURCE => "settings.hackernews.enabled is false",
+        bluesky::SOURCE => "settings.bluesky.enabled is false",
+        github::SOURCE => "set GITHUB_TOKEN to read it",
+        feeds::SOURCE => "settings.feeds.enabled is false",
+        inspections::SOURCE => "settings.inspections.enabled is false",
+        _ => "not a known source",
+    }
+}
+
+fn skip_note(source: &str) -> String {
+    format!("{}: {}", source_label(source), off_reason(source))
 }
 
 /// The sources that are switched on and configured, and a reason for each
@@ -189,41 +216,40 @@ pub fn enabled(settings: &Settings) -> Result<(Vec<SourceClient>, Vec<String>)> 
             &settings.reddit,
         )?)));
     } else {
-        skipped
-            .push("Reddit: set REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET to read it".to_string());
+        skipped.push(skip_note(reddit::SOURCE));
     }
     if settings.hackernews.enabled {
         clients.push(SourceClient::HackerNews(HackerNewsClient::new(
             &settings.hackernews,
         )?));
     } else {
-        skipped.push("Hacker News: settings.hackernews.enabled is false".to_string());
+        skipped.push(skip_note(hackernews::SOURCE));
     }
     if settings.bluesky.enabled {
         clients.push(SourceClient::Bluesky(BlueskyClient::new(
             &settings.bluesky,
         )?));
     } else {
-        skipped.push("Bluesky: settings.bluesky.enabled is false".to_string());
+        skipped.push(skip_note(bluesky::SOURCE));
     }
     if settings.github.is_configured() {
         clients.push(SourceClient::GitHub(Box::new(GitHubClient::new(
             &settings.github,
         )?)));
     } else {
-        skipped.push("GitHub: set GITHUB_TOKEN to read it".to_string());
+        skipped.push(skip_note(github::SOURCE));
     }
     if settings.feeds.enabled {
         clients.push(SourceClient::Feeds(FeedsClient::new(&settings.feeds)?));
     } else {
-        skipped.push("Feeds: settings.feeds.enabled is false".to_string());
+        skipped.push(skip_note(feeds::SOURCE));
     }
     if settings.inspections.enabled {
         clients.push(SourceClient::Inspections(InspectionsClient::new(
             &settings.inspections,
         )?));
     } else {
-        skipped.push("Food inspections: settings.inspections.enabled is false".to_string());
+        skipped.push(skip_note(inspections::SOURCE));
     }
     Ok((clients, skipped))
 }

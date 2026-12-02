@@ -5,4 +5,5 @@ pub mod support;
 
 pub mod prompts;
 
+pub mod status;
 pub mod topics;

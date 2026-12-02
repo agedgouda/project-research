@@ -1,13 +1,26 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from './api.js'
 import { setSignedIn } from './auth.js'
+import { startStatus, status, statusError, stopStatus } from './status.js'
 
 const route = useRoute()
 const router = useRouter()
 const fetching = ref(false)
 const fetchMessage = ref('')
+
+// Only a signed-in page checks how the tasks are going.
+watch(
+  () => Boolean(route.name) && !route.meta.public,
+  (signedIn) => (signedIn ? startStatus() : stopStatus()),
+  { immediate: true },
+)
+const alert = computed(() => {
+  if (statusError.value) return 'App not answering'
+  const n = status.value?.problems || 0
+  return n === 0 ? '' : n === 1 ? '1 problem' : `${n} problems`
+})
 
 async function runFetch() {
   fetching.value = true
@@ -38,6 +51,8 @@ async function logout() {
       <RouterLink to="/" class="brand"><img src="/logo.png" alt="KI Labs" /><span>Research<br />Project</span></RouterLink>
     </div>
     <div class="topbar-actions">
+      <RouterLink v-if="alert" to="/status" class="alert" role="alert">{{ alert }}</RouterLink>
+      <RouterLink to="/status" class="btn btn-ghost">Status</RouterLink>
       <span v-if="fetchMessage" class="muted small">{{ fetchMessage }}</span>
       <button class="btn" :disabled="fetching" @click="runFetch">
         {{ fetching ? 'Starting…' : 'Fetch now' }}

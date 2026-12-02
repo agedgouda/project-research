@@ -61,6 +61,15 @@ The app only reads, through each source's official API or published feed. It nev
 votes or replies, and it stores no data that identifies anyone (see Privacy
 below).
 
+## Status
+
+The **Status** page shows how every task is going and updates every few seconds
+while it is open: the fetch, the AI service, category work, and each feed a topic
+should be reading. A task reads **Not run yet** until it runs, so a feed that was
+never read shows up. Failures, interrupted runs, a stopped schedule and topics
+whose settings read nothing count as problems, shown in red in the header.
+Statuses are kept in `task_statuses`; error text is scrubbed like summaries.
+
 ## Sources
 
 | Source | Needs | Communities |
@@ -671,6 +680,8 @@ src/models/keywords.rs       keyword pre-filter
 src/models/summaries.rs      summaries: filters, finders, trends
 src/models/seen_items.rs     dedupe: a keyed hash of every item ever looked at
 src/models/privacy.rs        id hashing, time rounding, scrubbing of saved text
+src/models/task_statuses.rs  how each background task last went
+src/models/app_status.rs     what the Status page shows
 src/models/settings.rs       typed `settings:` config
 src/controllers/complaints.rs public API
 src/controllers/summaries.rs internal API for the web pages, trends, "Fetch now"

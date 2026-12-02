@@ -38,6 +38,9 @@ pub struct Settings {
     /// Summaries scored below this relevance (1-10) are not saved.
     #[serde(default = "default_min_relevance")]
     pub min_relevance: i64,
+    /// How often the scheduler fetches; the Status page reports when it stops.
+    #[serde(default = "default_fetch_interval")]
+    pub fetch_interval_minutes: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -212,6 +215,10 @@ impl Default for PlainSettings {
             user_agent: default_user_agent(),
         }
     }
+}
+
+const fn default_fetch_interval() -> i64 {
+    20
 }
 
 const fn default_min_relevance() -> i64 {

@@ -6,6 +6,7 @@ import AboutView from './views/AboutView.vue'
 import TopicListView from './views/TopicListView.vue'
 import TopicPageView from './views/TopicPageView.vue'
 import SummaryDetailView from './views/SummaryDetailView.vue'
+import StatusView from './views/StatusView.vue'
 import { isSignedIn } from './auth.js'
 import './style.css'
 
@@ -15,6 +16,7 @@ const router = createRouter({
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
     { path: '/about', name: 'about', component: AboutView, meta: { public: true } },
     { path: '/', name: 'topics', component: TopicListView },
+    { path: '/status', name: 'status', component: StatusView },
     { path: '/topics/:id', name: 'topic', component: TopicPageView, props: true },
     { path: '/summaries/:id', name: 'summary', component: SummaryDetailView, props: true },
     { path: '/:pathMatch(.*)*', redirect: '/' },
